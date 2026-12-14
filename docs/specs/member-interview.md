@@ -1,6 +1,6 @@
 # Spec: member interview template
 
-The structure of the member interview. The real template, with its challenge, anchors and expected answers, stays outside the repo (see [decision 0002](../decisions/0002-real-templates-stay-private.md)). The public [example template](../../templates/member-example.json) follows this structure with fictional content and no expected answers. Tests run on the example and check structure only, never challenge text, so the challenge can be swapped each cycle.
+The structure of the member interview. The real template, with its challenge, anchors, red flags and expected answers, lives in `templates/private/` (gitignored) and, once imported, in the database (see [decision 0002](../decisions/0002-real-templates-stay-private.md)). The import command validates it with the same `Template` model as every other template. There is no public example of this template; the [seed library template](../../templates/demo-seed-library.json) is the public demo.
 
 ## Format and scale
 
@@ -28,10 +28,6 @@ In this order:
 
 - Section scored: code_comprehension, data_reasoning, project_depth, teamwork, as in the table.
 - Scored overall, once after the interview: communication and coachability.
-
-## Red flags
-
-At least one red flag applies to the whole interview (no section).
 
 ## Swapping the challenge
 

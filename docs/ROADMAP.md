@@ -25,14 +25,13 @@ Order: finish template validation, then a throwaway spike of the whiteboard rela
 
 ## Now
 
-- Fictional example templates for tests and Chief demos: the seed library demo and the member interview example
+- A templates table in Postgres and an import command for real templates from `templates/private/`
 
 ## Next
 
 - Scoring (adding up levels), tests first
 - Score visibility rules, tests first
 - Sessions, scores and events in the API, with the generated TypeScript client
-- A templates table in Postgres and an import command for real templates from `templates/private/`
 - A throwaway spike of the live whiteboard relay, kept out of main
 
 ## Later
