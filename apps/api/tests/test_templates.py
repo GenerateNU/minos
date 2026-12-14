@@ -1,4 +1,4 @@
-"""Tests that the real template files in templates/ load and match their specs.
+"""Tests that the synthetic templates in templates/ load for tests and Chief demos.
 
 CI runs these, so a broken template file blocks the pull request.
 """
@@ -22,21 +22,21 @@ def test_every_template_file_loads(path: Path) -> None:
     Template.model_validate_json(path.read_text())
 
 
-def test_the_tl_template_matches_its_spec() -> None:
+def test_the_chief_demo_template_has_the_expected_shape() -> None:
     template = Template.model_validate_json(
-        (TEMPLATES_DIR / "tl-interview.json").read_text()
+        (TEMPLATES_DIR / "demo-seed-library.json").read_text()
     )
 
     assert {c.id for c in template.criteria} == {
-        "code_review",
-        "scoping",
-        "architecture",
-        "walkthrough_depth",
-        "member_ownership",
-        "pressure_communication",
-        "coachability",
+        "visitor-needs",
+        "packet-labels",
+        "inventory-count",
+        "sorting-plan",
+        "shelf-layout",
+        "unknown-packets",
+        "demo-summary",
     }
-    assert [c.id for c in template.criteria if c.scope == "overall"] == ["coachability"]
+    assert [c.id for c in template.criteria if c.scope == "overall"] == ["demo-summary"]
     assert {name: f.total_minutes for name, f in template.formats.items()} == {
         "75": 75,
         "90": 90,
