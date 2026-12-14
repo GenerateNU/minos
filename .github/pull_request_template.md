@@ -8,5 +8,8 @@ The reason, with a link to the spec, decision or roadmap item.
 - Commands to run or steps to click through.
 - Screenshots for any UI change.
 
+## Decisions
+For each choice: what was chosen, the alternative, and what the reviewer should check. Write "None" if there were none.
+
 ## Notes
-Risks, anything left for later, decisions made along the way. Delete if empty.
+Risks and anything left for later. Delete if empty.

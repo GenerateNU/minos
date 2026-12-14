@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Minos is an interview scoring platform for the Data branch at Generate Northeastern. Interviewers run a live interview from a template, score candidates blind, and compare in a debrief. Leaders rotate every semester, so keep the code readable, lean, and easy to maintain.
+Minos is an interview scoring platform for the Data branch at Generate Northeastern. Interviewers run a live interview from a template and score the candidate, and Chiefs compare candidates in a debrief. Leaders rotate every semester, so keep the code readable and lean.
 
 ## Repo layout
 
@@ -10,9 +10,7 @@ Minos is an interview scoring platform for the Data branch at Generate Northeast
 - `docs/decisions`: decision records, such as the stack choice.
 - `docs/design`: link to the wireframes.
 - `docs/ROADMAP.md`: what's now, next and later.
-- `templates`: interview templates (JSON).
-
-Some of these folders do not exist yet.
+- `templates`: synthetic interview templates (JSON) for public tests and Chief demos.
 
 ## Commands
 
@@ -25,7 +23,7 @@ API, run from `apps/api`:
 - Migrate: `uv run --env-file .env alembic upgrade head`
 - New migration: `uv run --env-file .env alembic revision --autogenerate -m "short description"`
 - Run: `uv run uvicorn app.main:app --reload`
-- Test: `uv run pytest`. Tests use `TEST_DATABASE_URL`, which defaults to Docker Postgres. They refuse to run against a neon.tech host and never use `DATABASE_URL` from `.env`.
+- Test: `uv run pytest`
 - Lint and format: `uv run ruff check .` and `uv run ruff format .`
 - Type check: `uv run mypy app tests`
 
@@ -40,33 +38,40 @@ Web, run from `apps/web` (pnpm comes from Corepack):
 
 This Next.js version may differ from what you know. Read the guides in `apps/web/node_modules/next/dist/docs/` before writing web code.
 
-## Working rules
+## How we work
 
-1. Spec first. Behavior lives in docs/specs. If it is not in a spec, ask or write the spec before coding.
-2. Tests first for domain logic (scoring, template validation, authorization, session state). The human reviews tests before implementation.
-3. Small slices, reviewable in 10 minutes. One commit per step.
-4. Lean: no new dependency without asking, no abstraction until two real uses, delete dead code.
-5. Authorization lives in one policy module in the API, with tests. Only the API touches the database.
-6. Never swallow errors. No secrets in the repo.
-7. Plain language in comments and docs. No em dashes. Python docstrings use Google style (Args, Returns, Raises), and ruff checks them.
-8. No Co-Authored-By trailer on commits.
-9. Always hand review: authorization and score visibility, migrations, anything touching scores or candidate data.
-10. The person who accepts a change owns it.
-11. Deviating from these rules is allowed, but record why in docs/decisions.
-12. Get a rough version working first, then improve it. Spike risky parts early and throw the spike away.
-13. Ask before guessing. Be specific in specs, comments and commit messages.
+- Specs first. If behavior is not in `docs/specs`, write or update the spec before coding.
+- Small slices, one commit per step.
+- Authorization lives in one policy module in the API, with tests.
+- Delete dead code your change made unused. Mention other dead code in the PR, don't delete it.
+- Ask when a choice is hard to undo, or changes a spec or behavior. Otherwise decide, and list it under Decisions in the PR.
+- Plain language in comments and docs, no em dashes. Python docstrings use Google style.
+- Deviating from these rules is fine, but record why in `docs/decisions`.
 
-## Git
+## Tests first
 
+For domain logic (scoring, template validation, authorization, session state):
+
+1. Show the human a plain-English list of test cases and wait for approval.
+2. Write the tests and watch them fail.
+3. Implement without editing the approved tests. If one looks wrong, stop and ask.
+4. Flip one condition, confirm a test fails, then revert.
+
+## The human owns decisions
+
+Every PR description has a Decisions section: what was chosen, the alternative, and what the human should check.
+
+The human reviews specs, test case lists, decisions, and anything touching authorization, scores, migrations or dependencies. Everything else they can skim.
+
+## Guardrails
+
+- Ask before adding a dependency or changing anything outside this repo.
+- No secrets in the repo. Never swallow errors.
+- Tests never touch Neon. They use `TEST_DATABASE_URL` (Docker Postgres by default), refuse a neon.tech host, and never read `DATABASE_URL` from `.env`.
 - Never force push, rewrite history or push to main without asking first.
-- PR descriptions use the template in .github and never include a 'Generated with' line or any AI attribution. Commits have no Co-Authored-By trailer.
-
-## Testing
-
-- Before writing tests, show the human a plain-English list of cases and wait for approval.
-- During a feat step, never edit tests. If a test looks wrong, stop and ask.
-- After implementing, flip one condition and confirm a test fails, then revert.
+- No AI attribution: no Co-Authored-By trailer on commits, no "Generated with" line in PRs.
+- PR descriptions use the template in `.github`.
 
 ## Definition of done
 
-Spec updated, tests pass, types check, lint clean, generated client current.
+Spec updated, tests pass, types check, lint clean, generated client current (once the client exists).
