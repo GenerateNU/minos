@@ -12,8 +12,6 @@ Minos is an interview scoring platform for the Data branch at Generate Northeast
 - `docs/ROADMAP.md`: what's now, next and later.
 - `templates`: synthetic interview templates (JSON) for public tests and Chief demos.
 
-Some of these folders do not exist yet.
-
 ## Commands
 
 Database, run from the repo root: `docker compose up -d` starts local Postgres on port 5433.
