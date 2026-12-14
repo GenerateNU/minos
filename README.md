@@ -12,7 +12,7 @@ Interviewers run a live interview from a template (timed parts, hints, rubric), 
 - `docs/decisions`: why it is built this way
 - `docs/design`: wireframes
 - `docs/ROADMAP.md`: what's now, next and later
-- `templates`: interview templates
+- `templates`: synthetic templates for public tests and Chief demos
 
 The apps and docs are added step by step. Setup instructions arrive with each scaffold.
 

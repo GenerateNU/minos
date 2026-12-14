@@ -47,3 +47,6 @@ build/
 .vscode/*
 !.vscode/extensions.json
 *.swp
+
+# Real interview templates, imported into Postgres, never committed
+templates/private/

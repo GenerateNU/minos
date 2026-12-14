@@ -6,7 +6,7 @@ Already done: repo setup, specs, the Socratic tutor skill, the API and web app s
 
 In:
 
-- Template validation and the TL template
+- Template validation and a synthetic template for Chief demos
 - Scoring
 - Sessions API
 - Interviewer console
@@ -25,13 +25,14 @@ Order: finish template validation, then a throwaway spike of the whiteboard rela
 
 ## Now
 
-- The TL template, with a test that every template file loads
+- Fictional example templates for tests and Chief demos: the seed library demo and the member interview example
 
 ## Next
 
 - Scoring (adding up levels), tests first
 - Score visibility rules, tests first
 - Sessions, scores and events in the API, with the generated TypeScript client
+- A templates table in Postgres and an import command for real templates from `templates/private/`
 - A throwaway spike of the live whiteboard relay, kept out of main
 
 ## Later
@@ -40,6 +41,7 @@ Order: finish template validation, then a throwaway spike of the whiteboard rela
   - Switch fonts to Newsreader, Public Sans and IBM Plex Mono per the UI spec, and remove Geist.
 - Debrief scorecard
 - Accounts and invites
+- Admin page for uploading templates
 - Live shared whiteboard
 - Candidate list, CSV export and score distribution
 - Project skills for writing specs and templates
@@ -49,4 +51,3 @@ Order: finish template validation, then a throwaway spike of the whiteboard rela
 
 - Where to host the API. It must support WebSockets and not sleep during an interview.
 - The "what this candidate does well" line: proposed, confirm before building.
-- TL template placeholders: the PR review checklist items and the Part 2 feature.

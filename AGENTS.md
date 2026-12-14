@@ -10,7 +10,7 @@ Minos is an interview scoring platform for the Data branch at Generate Northeast
 - `docs/decisions`: decision records, such as the stack choice.
 - `docs/design`: link to the wireframes.
 - `docs/ROADMAP.md`: what's now, next and later.
-- `templates`: interview templates (JSON).
+- `templates`: synthetic interview templates (JSON) for public tests and Chief demos.
 
 Some of these folders do not exist yet.
 
