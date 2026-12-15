@@ -44,7 +44,6 @@ This Next.js version may differ from what you know. Read the guides in `apps/web
 - Small slices, one commit per step.
 - Authorization lives in one policy module in the API, with tests.
 - Delete dead code your change made unused. Mention other dead code in the PR, don't delete it.
-- Ask when a choice is hard to undo, or changes a spec or behavior. Otherwise decide, and list it under Decisions in the PR.
 - Plain language in comments and docs, no em dashes. Python docstrings use Google style.
 - Deviating from these rules is fine, but record why in `docs/decisions`.
 
@@ -56,6 +55,14 @@ For domain logic (scoring, template validation, authorization, session state):
 2. Write the tests and watch them fail.
 3. Implement without editing the approved tests. If one looks wrong, stop and ask.
 4. Flip one condition, confirm a test fails, then revert.
+
+## Check-ins
+
+Stop and ask only for: spec or behavior changes, test case lists, migrations, privacy or data exposure, new dependencies, and anything hard to undo.
+
+Decide everything else (names, file layout, exit codes, fixtures, internal structure), keep going, and list it briefly under Decisions in the PR.
+
+End each step with a three-line summary: what changed in behavior, what the human needs to decide (if anything), and what's next.
 
 ## The human owns decisions
 
