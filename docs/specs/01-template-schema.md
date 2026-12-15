@@ -96,3 +96,15 @@ A session stores a snapshot of its template, so editing a template never changes
 ## Part types
 
 Only three part types in v1. Add one only when an interview truly cannot be expressed with these.
+
+## Where templates live
+
+See [decision 0002](../decisions/0002-real-templates-stay-private.md).
+
+- `templates/` holds fictional example templates only. CI validates every file there, and template tests run on them.
+- Real templates live in a `templates` table in Postgres, one row per id and version, storing the validated JSON.
+- An import command reads JSON files from `templates/private/` (gitignored) and validates each with `Template`. If a file is invalid, the command imports nothing and reports the file and the problem, without printing the template content.
+- An id and version that is already in the table is rejected. To change a template, bump its version and import again. Past sessions keep their snapshot.
+- Session creation looks up the requested id and version in the table after checking interviewer authorization, and stores the snapshot with the session.
+- The candidate endpoints are built from a dedicated schema: only the board, the current prompt, and materials marked `candidate` or `both`.
+- An admin upload page comes after the MVP.

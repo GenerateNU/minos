@@ -1,0 +1,165 @@
+{
+  "id": "demo-seed-library",
+  "name": "Demo: Seed library",
+  "version": 1,
+  "formats": {
+    "75": {
+      "total_minutes": 75
+    },
+    "90": {
+      "total_minutes": 90
+    }
+  },
+  "sections": [
+    {
+      "id": "orientation",
+      "title": "Seed library orientation",
+      "type": "questions",
+      "minutes": {
+        "75": 15,
+        "90": 20
+      },
+      "prompt": "A fictional seed library lends packets of seeds. Describe how a visitor might use it.",
+      "items": [
+        "What information should appear on a packet?"
+      ],
+      "criterion_ids": [
+        "visitor-needs",
+        "packet-labels"
+      ]
+    },
+    {
+      "id": "sorting",
+      "title": "Sort an incoming donation",
+      "type": "checklist",
+      "minutes": {
+        "75": 25,
+        "90": 30
+      },
+      "prompt": "A box contains 12 pea packets, 6 basil packets, and 2 unlabeled packets. Explain how to sort them.",
+      "hints": [
+        "The library has a tray for packets with missing labels."
+      ],
+      "items": [
+        "Count the packets",
+        "Group the labeled packets",
+        "Set aside the unlabeled packets"
+      ],
+      "criterion_ids": [
+        "inventory-count",
+        "sorting-plan"
+      ]
+    },
+    {
+      "id": "shelf",
+      "title": "Sketch a seed shelf",
+      "type": "whiteboard",
+      "minutes": {
+        "75": 35,
+        "90": 40
+      },
+      "prompt": "Sketch a shelf that helps visitors find seeds for sunny and shady spaces.",
+      "hints": [
+        "Try labeling each shelf by light needs.",
+        "Where would you put packets with unknown light needs?"
+      ],
+      "criterion_ids": [
+        "shelf-layout",
+        "unknown-packets"
+      ],
+      "materials": [
+        {
+          "kind": "code",
+          "label": "Sample packet labels",
+          "content": "Basil: sun\nParsley: partial shade\nPacket C: unknown",
+          "audience": "candidate"
+        },
+        {
+          "kind": "code",
+          "label": "Demo facilitator note",
+          "content": "During the demo, add Packet C to the board after the first sketch.",
+          "audience": "interviewer"
+        }
+      ]
+    }
+  ],
+  "criteria": [
+    {
+      "id": "visitor-needs",
+      "title": "Visitor needs",
+      "scope": "orientation",
+      "anchors": {
+        "1": "Names no visitor task.",
+        "2": "Names a visitor task.",
+        "3": "Describes a task and how a visitor completes it."
+      }
+    },
+    {
+      "id": "packet-labels",
+      "title": "Packet labels",
+      "scope": "orientation",
+      "anchors": {
+        "1": "Suggests no label.",
+        "2": "Labels the seed name.",
+        "3": "Includes the seed name and growing conditions."
+      }
+    },
+    {
+      "id": "inventory-count",
+      "title": "Inventory count",
+      "scope": "sorting",
+      "anchors": {
+        "1": "Leaves the count incomplete.",
+        "2": "Counts all 20 packets.",
+        "3": "Counts all 20 and distinguishes labeled and unlabeled packets."
+      }
+    },
+    {
+      "id": "sorting-plan",
+      "title": "Sorting plan",
+      "scope": "sorting",
+      "anchors": {
+        "1": "Mixes the packets together.",
+        "2": "Groups the labeled packets.",
+        "3": "Groups labeled packets and uses the separate tray."
+      }
+    },
+    {
+      "id": "shelf-layout",
+      "title": "Shelf layout",
+      "scope": "shelf",
+      "anchors": {
+        "1": "Draws no distinct areas.",
+        "2": "Draws sunny and shady areas.",
+        "3": "Labels each area and places sample packets."
+      }
+    },
+    {
+      "id": "unknown-packets",
+      "title": "Unknown packets",
+      "scope": "shelf",
+      "anchors": {
+        "1": "Assigns unknown packets to a shelf without checking.",
+        "2": "Sets unknown packets apart.",
+        "3": "Marks a separate area and explains how to verify the packets."
+      }
+    },
+    {
+      "id": "demo-summary",
+      "title": "Demo summary",
+      "scope": "overall",
+      "anchors": {
+        "1": "Leaves the plan unspecified.",
+        "2": "Summarizes the plan.",
+        "3": "Summarizes the plan and gives one concrete next step."
+      }
+    }
+  ],
+  "red_flags": [
+    {
+      "id": "unlabeled-loan",
+      "text": "Places unlabeled packets in a loan bin.",
+      "section_id": "sorting"
+    }
+  ]
+}
