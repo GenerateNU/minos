@@ -103,8 +103,11 @@ See [decision 0002](../decisions/0002-real-templates-stay-private.md).
 
 - `templates/` holds fictional example templates only. CI validates every file there, and template tests run on them.
 - Real templates live in a `templates` table in Postgres, one row per id and version, storing the validated JSON.
-- An import command reads JSON files from `templates/private/` (gitignored) and validates each with `Template`. If a file is invalid, the command imports nothing and reports the file and the problem, without printing the template content.
-- An id and version that is already in the table is rejected. To change a template, bump its version and import again. Past sessions keep their snapshot.
+- At runtime the API reads templates only from this table, never from files.
+- An import command reads JSON files from `templates/private/` (gitignored), or a folder passed to it, and validates each with `Template`. Each file is handled on its own: valid files are imported, and a file that is not valid JSON or fails validation is skipped and flagged.
+- A file whose id and version is already in the table is skipped and flagged. When two files in one run share an id and version, both are skipped and flagged, since neither is clearly the intended one. The existing row is never changed. To change a template, bump its version and import again; old versions stay. Past sessions keep their snapshot.
+- A flag names the file and the problem, and never prints template content (prompts, hints, anchors, material text or URLs).
+- The command exits 0 when nothing was flagged, 1 when any file was flagged, and 2 when the folder does not exist. An empty folder imports nothing and exits 0.
 - Session creation looks up the requested id and version in the table after checking interviewer authorization, and stores the snapshot with the session.
 - The candidate endpoints are built from a dedicated schema: only the board, the current prompt, and materials marked `candidate` or `both`.
 - An admin upload page comes after the MVP.
