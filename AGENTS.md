@@ -76,6 +76,7 @@ The human reviews specs, test case lists, decisions, and anything touching autho
 - No secrets in the repo. Never swallow errors.
 - Tests never touch Neon. They use `TEST_DATABASE_URL` (Docker Postgres by default), refuse a neon.tech host, and never read `DATABASE_URL` from `.env`.
 - Never force push, rewrite history or push to main without asking first.
+- Never merge PRs. Open the PR, give the 3-line summary, and stop. Jerome merges.
 - No AI attribution: no Co-Authored-By trailer on commits, no "Generated with" line in PRs.
 - PR descriptions use the template in `.github`.
 
