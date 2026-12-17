@@ -79,6 +79,7 @@ The human reviews specs, test case lists, decisions, and anything touching autho
 - Never merge PRs. Open the PR, give the 3-line summary, and stop. Jerome merges.
 - No AI attribution: no Co-Authored-By trailer on commits, no "Generated with" line in PRs.
 - PR descriptions use the template in `.github`.
+- A PR that changes the UI includes screenshots in "How to check", captured with Playwright. For live or interactive features, such as the whiteboard, say what to record and Jerome adds a short clip.
 
 ## Definition of done
 
