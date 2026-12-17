@@ -6,7 +6,7 @@ The reason, with a link to the spec, decision or roadmap item.
 
 ## How to check
 - Commands to run or steps to click through.
-- Screenshots for any UI change.
+- Screenshots for any UI change (Playwright). For live or interactive features, what to record for a short clip.
 
 ## Decisions
 For each choice: what was chosen, the alternative, and what the reviewer should check. Write "None" if there were none.
