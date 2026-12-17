@@ -33,6 +33,7 @@ Web, run from `apps/web` (pnpm comes from Corepack):
 - Run: `pnpm dev`
 - Test: `pnpm test`
 - Lint: `pnpm lint`
+- Unused code and dependencies: `pnpm knip`
 - Type check: `pnpm typecheck`
 - Build: `pnpm build`
 
@@ -47,18 +48,25 @@ This Next.js version may differ from what you know. Read the guides in `apps/web
 - Plain language in comments and docs, no em dashes. Python docstrings use Google style.
 - Deviating from these rules is fine, but record why in `docs/decisions`.
 
-## Tests first
+## Testing
 
-For domain logic (scoring, template validation, authorization, session state):
+Default to end-to-end tests: Playwright drives the real web app and API against Docker Postgres, through the flow a user takes. Each run saves screenshots the human can look at.
 
-1. Show the human a plain-English list of test cases and wait for approval.
+1. The human describes a flow in plain language. Turn it into an E2E test.
+2. Watch it fail, then build until it passes.
+
+Write isolated tests only where E2E can't reach: privacy boundaries (candidate link exposure, tokens), template parsing and import, whiteboard conflict rules, and score math. For those:
+
+1. Before the code, write the list of ways it could fail. The human skims it.
 2. Write the tests and watch them fail.
-3. Implement without editing the approved tests. If one looks wrong, stop and ask.
+3. Implement without editing the tests. If one looks wrong, stop and ask.
 4. Flip one condition, confirm a test fails, then revert.
+
+Don't write unit tests after the code. Keep the existing tests.
 
 ## Check-ins
 
-Stop and ask only for: spec or behavior changes, test case lists, migrations, privacy or data exposure, new dependencies, and anything hard to undo.
+Stop and ask only for: spec or behavior changes, failure lists, migrations, privacy or data exposure, new dependencies, and anything hard to undo.
 
 Decide everything else (names, file layout, exit codes, fixtures, internal structure), keep going, and list it briefly under Decisions in the PR.
 
@@ -68,7 +76,7 @@ End each step with a three-line summary: what changed in behavior, what the huma
 
 Every PR description has a Decisions section: what was chosen, the alternative, and what the human should check.
 
-The human reviews specs, test case lists, decisions, and anything touching authorization, scores, migrations or dependencies. Everything else they can skim.
+The human reviews specs, failure lists, decisions, and anything touching authorization, scores, migrations or dependencies. Everything else they can skim.
 
 ## Guardrails
 
@@ -83,4 +91,4 @@ The human reviews specs, test case lists, decisions, and anything touching autho
 
 ## Definition of done
 
-Spec updated, tests pass, types check, lint clean, generated client current (once the client exists).
+Spec updated, tests pass, types check, lint and knip clean, generated client current (once the client exists).
