@@ -273,7 +273,15 @@ class Address(BaseModel):
 @admin.post("/revoke")
 def revoke(body: Address, db: Db) -> None:
     email = body.email.lower()
+    if db.scalar(select(Account).filter_by(email=email)):
+        raise HTTPException(409, "Already enrolled — use Disable instead.")
     db.execute(delete(PendingStaff).filter_by(email=email))
+    db.commit()
+
+
+@admin.post("/revoke-link")
+def revoke_link(body: Address, db: Db) -> None:
+    email = body.email.lower()
     db.execute(
         delete(Credential).where(
             Credential.kind == "login",

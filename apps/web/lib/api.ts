@@ -17,6 +17,12 @@ type Decision = Schemas["DecisionIn"];
 
 const API = "/api";
 
+export class ApiError extends Error {
+  constructor(readonly status: number, readonly detail: string, operation: string) {
+    super(`${operation} failed: ${detail}`);
+  }
+}
+
 export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const response = await fetch(`${API}${path}`, {
     method,
@@ -28,7 +34,7 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
     if (response.status === 401 && path === "/auth/me") return null as T;
     const { detail } = (await response.json().catch(() => ({}))) as { detail?: unknown };
     const reason = typeof detail === "string" ? detail : `${response.status}`;
-    throw new Error(`${method} ${path} failed: ${reason}`);
+    throw new ApiError(response.status, reason, `${method} ${path}`);
   }
   return (await response.json()) as T;
 }

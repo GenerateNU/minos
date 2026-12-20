@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ApiError } from "@/lib/api";
 import type { components } from "@/lib/api-types";
 import { post } from "./access";
 
@@ -36,7 +37,14 @@ export function StaffPanel({ user }: { user: Person }) {
       form?.reset();
       setStaff(await post<Staff>("staff"));
     } catch (error) {
-      setNotice((error as Error).message);
+      setNotice(error instanceof ApiError ? error.detail : (error as Error).message);
+      if (path === "revoke" && error instanceof ApiError && error.status === 409) {
+        try {
+          setStaff(await post<Staff>("staff"));
+        } catch {
+          setNotice(error.detail + " Reload to refresh the staff list.");
+        }
+      }
     } finally {
       setBusy(false);
     }
@@ -80,7 +88,7 @@ export function StaffPanel({ user }: { user: Person }) {
         {id !== user.id && <>
           {role === "Interviewer" ? <>
             <button aria-label={"Sign-in link for " + email} className={action} onClick={() => perform("fallback", {id})}>Sign-in link</button>
-            <button className={action} onClick={() => perform("revoke", {email})}>Revoke link</button>
+            <button className={action} onClick={() => perform("revoke-link", {email})}>Revoke link</button>
           </> : <button className={action} onClick={() => confirm("Demote " + email + " to Interviewer?") && perform("demote", {id})}>Demote</button>}
           <button className={action + " text-clay"} onClick={() => confirm("Disable " + email + "?") && perform("disable", {id})}>Disable</button>
         </>}
