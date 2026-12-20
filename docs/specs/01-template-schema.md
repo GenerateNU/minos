@@ -5,9 +5,11 @@ Pydantic models are the source of truth. JSON Schema is exported from them.
 ## Models
 
 - **Template**: id, name, version, scale (ordered levels with value and label, default 1 Not yet, 2 Meets, 3 Strong), formats (for example "75" and "90", each with total_minutes), sections, criteria, red_flags.
-- **Section**: id, title, type (`questions`, `whiteboard` or `checklist`), minutes (map from format to minutes), prompt, hints (ordered), items (checklist items or follow ups), criterion_ids, materials (optional list).
-- **Material**: kind (`code`, `link`, `image` or `file`), label, content or url (`code` needs content; `link`, `image` and `file` need url), audience (`candidate`, `interviewer` or `both`). Stimulus for a part, for example a code snippet to read or a PR link plus an interviewer only issue map. Items with audience `interviewer` are never returned by the candidate endpoint, and there is a test for that.
+- **Section**: id, title, type (`questions`, `whiteboard` or `checklist`), minutes (map from format to minutes), prompt, interviewer_note (optional), hints (ordered), items (checklist items or follow ups), criterion_ids, materials (optional list), starting_scene (optional, whiteboard sections only).
+- **Material**: kind (`code`, `link`, `image` or `file`), label, content or url (`code` needs content; `link`, `image` and `file` need url), audience (`candidate`, `interviewer` or `both`). Stimulus for a part, for example a code snippet to read or a PR link plus an interviewer only issue map. A `code` material can set `editable: true` (default false): the candidate can type notes and comments into it, the edits sync live to the interviewer and save with the session, and a reset puts back the original. Code is never executed. Items with audience `interviewer` are never returned by the candidate endpoint, and there is a test for that.
 - **Criterion**: id, title, anchors (one description per scale level, all required), scope (a section id or `overall`).
+- **Interviewer note**: optional text shown only in the interviewer console, above the follow-ups. Use it for instructions to the interviewer ("Pick two of the following", a script to read aloud), never for the candidate. The candidate endpoint never returns it. In a note, `[sections]` is filled with the titles of the sections that have criteria; other words in brackets, such as `[name]`, are left for the interviewer to fill in aloud.
+- **Starting scene**: a list of Excalidraw elements (each an object with at least `id` and `type`, ids unique) loaded when a session's board for that section is first created. Use it for neutral scaffolding such as empty axes, never for answers.
 - **Red flag**: id, text, optional section_id. If set, section_id must name a real section.
 
 ## Shape
@@ -18,6 +20,7 @@ How the template looks in its JSON file:
 - `formats` maps a format name to its `total_minutes`.
 - A section's `minutes` maps each format name to that section's minutes.
 - A criterion's `anchors` maps each scale value to its description. JSON keys are strings, so level 1 is `"1"`.
+- `interviewer_note` can be left out.
 - `hints`, `items`, `criterion_ids`, `materials` and `red_flags` can be left out and default to empty lists.
 
 A small example with one section:
@@ -83,7 +86,8 @@ Validation fails at load and in CI.
 4. Every `criterion_ids` entry exists. A section scoped criterion appears in that section's `criterion_ids` and nowhere else. `overall` criteria appear in no section and are scored once after the interview.
 5. A criterion's scope and a red flag's section_id, when set, name a real section.
 6. For each format, section minutes sum to `total_minutes`, every section has minutes for every format, and no section has minutes for a format the template does not define.
-7. A `code` material has content. A `link`, `image` or `file` material has a url.
+7. A `code` material has content. A `link`, `image` or `file` material has a url. Only a `code` material can be `editable`.
+7a. Only a whiteboard section can have a `starting_scene`. Each element in it has an `id` and a `type`, and ids are unique within the scene.
 8. A template has at least one section and at least one criterion.
 9. Unknown fields (for example a typo like `minuts`) and unknown values (for example section type `essay`, audience `everyone` or material kind `video`) are rejected, not ignored.
 

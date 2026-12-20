@@ -7,9 +7,9 @@ collected by Template.check_whole_template and reported together.
 """
 
 from collections import Counter
-from typing import Literal, Self
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 
 class StrictModel(BaseModel):
@@ -52,6 +52,8 @@ class Material(StrictModel):
     content: str | None = None
     url: str | None = None
     audience: Literal["candidate", "interviewer", "both"]
+    # The candidate can type into it. Strict, so "yes" is rejected, not read as true.
+    editable: StrictBool = False
 
     @model_validator(mode="after")
     def check_content_or_url(self) -> Self:
@@ -61,13 +63,18 @@ class Material(StrictModel):
             The material, unchanged.
 
         Raises:
-            ValueError: If a code material has no content, or any other
-                material has no url.
+            ValueError: If a code material has no content, any other
+                material has no url, or a material that is not code is
+                editable.
         """
         if self.kind == "code" and not self.content:
             raise ValueError(f"code material {self.label!r} needs content")
         if self.kind != "code" and not self.url:
             raise ValueError(f"{self.kind} material {self.label!r} needs a url")
+        if self.kind != "code" and self.editable:
+            raise ValueError(
+                f"{self.kind} material {self.label!r} can't be editable, only code can"
+            )
         return self
 
 
@@ -79,10 +86,15 @@ class Section(StrictModel):
     type: Literal["questions", "whiteboard", "checklist"]
     minutes: dict[str, int]
     prompt: str
+    # Shown only in the interviewer console, never to the candidate.
+    interviewer_note: str | None = None
     hints: list[str] = Field(default_factory=list)
     items: list[str] = Field(default_factory=list)
     criterion_ids: list[str] = Field(default_factory=list)
     materials: list[Material] = Field(default_factory=list)
+    # Excalidraw elements a session's board for this section starts with. Kept
+    # exactly as written, since Excalidraw needs every field.
+    starting_scene: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class Criterion(StrictModel):
@@ -131,6 +143,7 @@ class Template(StrictModel):
             *anchor_problems(self),
             *reference_problems(self),
             *minutes_problems(self),
+            *scene_problems(self),
         ]
         if problems:
             raise ValueError("\n".join(problems))
@@ -279,5 +292,41 @@ def minutes_problems(template: Template) -> list[str]:
             problems.append(
                 f"format {name}: sections add up to {total} minutes, "
                 f"expected {fmt.total_minutes}"
+            )
+    return problems
+
+
+def scene_problems(template: Template) -> list[str]:
+    """Check starting scenes: whiteboard sections only, each element with an id.
+
+    Args:
+        template: The template to check.
+
+    Returns:
+        One message per problem. Messages name the section and element
+        position or id, never other element content.
+    """
+    problems = []
+    for s in template.sections:
+        if not s.starting_scene:
+            continue
+        if s.type != "whiteboard":
+            problems.append(
+                f"section {s.id} has a starting_scene but is not a whiteboard"
+            )
+        for position, element in enumerate(s.starting_scene):
+            for field in ("id", "type"):
+                value = element.get(field)
+                if not isinstance(value, str) or not value:
+                    problems.append(
+                        f"section {s.id} starting_scene element {position} "
+                        f"needs a text {field}"
+                    )
+        ids = [e.get("id") for e in s.starting_scene if isinstance(e.get("id"), str)]
+        repeated = sorted(i for i, n in Counter(ids).items() if n > 1 and i)
+        if repeated:
+            problems.append(
+                f"section {s.id} starting_scene repeats element ids: "
+                + ", ".join(repeated)
             )
     return problems
