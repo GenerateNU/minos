@@ -1,5 +1,12 @@
 {
   "$schema": "https://unpkg.com/knip@latest/schema.json",
-  "ignore": ["lib/utils.ts"],
-  "ignoreDependencies": ["class-variance-authority", "cn", "lucide-react"]
+  "ignore": [
+    "lib/utils.ts",
+    "lib/api-types.ts"
+  ],
+  "ignoreDependencies": [
+    "class-variance-authority",
+    "cn",
+    "lucide-react"
+  ]
 }
