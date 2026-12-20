@@ -443,6 +443,14 @@ def list_templates(db: Db) -> list[TemplateSummary]:
     ]
 
 
+@router.get("/templates/{template_id}/{version}")
+def read_template(template_id: str, version: int, db: Db) -> Template:
+    found = db.get(TemplateRecord, (template_id, version))
+    if found is None:
+        raise HTTPException(404, "No such template version")
+    return Template.model_validate(found.content)
+
+
 # Sessions
 
 
