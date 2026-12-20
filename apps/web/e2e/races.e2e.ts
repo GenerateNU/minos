@@ -28,7 +28,7 @@ test("only one redemption succeeds and concurrent demotions preserve a Chief", a
   }
   const old = await link();
   const target = outcomes[0].ok() ? email : "chief@example.org";
-  expect((await post(winner, "revoke", { email: target })).ok()).toBeTruthy();
+  expect((await post(winner, "revoke-link", { email: target })).ok()).toBeTruthy();
   const guest = await browser.newPage();
   await guest.goto("/");
   expect((await post(guest, "redeem", {token:old})).status()).toBe(400);

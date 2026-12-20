@@ -1,4 +1,5 @@
 # ruff: noqa: F811
+from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -79,10 +80,36 @@ def test_browser_state(client: TestClient, clock: Clock) -> None:
     assert client.get("/templates").status_code == 401
 
 
-def test_pending_does_not_expire(client: TestClient, clock: Clock) -> None:
+def test_verified_non_gmail_before_deadline(client: TestClient, clock: Clock) -> None:
     allowlist(client)
-    clock.advance(172801)
+    clock.advance(14 * 86400 - 1)
     assert finish(client, start(client), "JEROME@example.org")
+    clock.advance(2)
+    assert client.get("/auth/me").json()["role"] == "Interviewer"
+
+
+def test_expired_entry_requires_fresh_approval(
+    client: TestClient, clock: Clock
+) -> None:
+    allowlist(client)
+    clock.advance(14 * 86400 - 1)
+    path = start(client)
+    clock.advance(1)
+    assert not finish(client, path)
+    assert client.get("/auth/me").status_code == 401
+    assert finish(client, start(client), "chief@example.org", sub="chief")
+    (expired,) = client.post("/auth/staff").json()["pending"]
+    assert datetime.fromisoformat(expired["expires"]) == clock()
+    assert (
+        client.post(
+            "/auth/allowlist", json={"email": EMAIL.upper(), "role": "Chief"}
+        ).status_code
+        == 200
+    )
+    (renewed,) = client.post("/auth/staff").json()["pending"]
+    assert datetime.fromisoformat(renewed["expires"]) == clock() + timedelta(days=14)
+    assert finish(client, start(client))
+    assert client.get("/auth/me").json()["role"] == "Chief"
 
 
 @pytest.mark.parametrize("action", ["disable", "demote"])
@@ -244,16 +271,44 @@ def test_bootstrap(db: Session, clock: Clock) -> None:
         app.dependency_overrides.clear()
 
 
-def test_remove_before_callback(client: TestClient) -> None:
+def test_remove_before_callback(client: TestClient, clock: Clock) -> None:
     allowlist(client)
     pending = client.post("/auth/staff").json()["pending"]
-    assert pending == [{"email": EMAIL, "role": "Interviewer"}]
+    assert len(pending) == 1
+    assert pending[0]["email"] == EMAIL and pending[0]["role"] == "Interviewer"
+    assert datetime.fromisoformat(pending[0]["expires"]) == clock() + timedelta(days=14)
     path = start(client)
     assert client.post("/auth/revoke", json={"email": EMAIL}).status_code == 200
     assert not finish(client, path)
     allowlist(client)
     assert finish(client, start(client))
     assert client.post("/auth/revoke", json={"email": EMAIL}).status_code == 403
+
+
+def test_enrollment_before_remove_keeps_session_and_outage_link(
+    client: TestClient,
+) -> None:
+    allowlist(client)
+    chief = str(client.cookies.get("minos"))
+    client.cookies.clear()
+    assert finish(client, start(client))
+    staff = client.get("/auth/me").json()
+    login = str(client.cookies.get("minos"))
+    client.cookies.clear()
+    client.cookies.set("minos", chief)
+    url = client.post("/auth/fallback", json={"id": staff["id"]}).json()["url"]
+    response = client.post("/auth/revoke", json={"email": EMAIL.upper()})
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Already enrolled — use Disable instead."
+    client.cookies.clear()
+    client.cookies.set("minos", login)
+    assert client.get("/auth/me").json() == staff
+    client.cookies.clear()
+    assert (
+        client.post("/auth/redeem", json={"token": url.split("#login=")[1]}).status_code
+        == 200
+    )
+    assert client.get("/auth/me").json() == staff
 
 
 def test_enroll_once(client: TestClient) -> None:

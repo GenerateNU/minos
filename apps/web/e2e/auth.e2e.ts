@@ -46,8 +46,14 @@ test("Chief sets the active cycle and approves a Google account without a link",
   await page.getByLabel("Google email").fill("Alex@example.org");
   await button(page,"Add to allowlist").click();
   await expect(page.getByText(email,{exact:true})).toBeVisible();
+  await expect(page.getByText(/^Expires /)).toBeVisible();
+  await shot(page,"staff-pending");
   const guest=await browser.newPage({viewport:{width:1440,height:940}});
   await google(guest,email);
+  await button(page,"Remove").click();
+  await expect(page.getByRole("alert")).toHaveText("Already enrolled — use Disable instead.");
+  await expect(button(page,"Disable")).toBeVisible();
+  await expect(button(page,"Remove")).toHaveCount(0);
   await expect(button(guest,"Staff")).toHaveCount(0);
   await expect(button(guest,"Cycles")).toHaveCount(0);
   await start(guest,"Morgan Lee");
