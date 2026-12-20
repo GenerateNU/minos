@@ -9,7 +9,11 @@ const nextConfig: NextConfig = {
     return [{ source: "/api/:path*", destination: `${api}/:path*` }];
   },
   async headers() {
-    return [{ source: "/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] }];
+    return [
+      { source: "/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
+      // Invite and sign-in links render on the home page.
+      { source: "/", headers: [{ key: "Cache-Control", value: "no-store" }] },
+    ];
   },
   devIndicators: false,
   // End-to-end runs use their own folder (see playwright.config.ts).
