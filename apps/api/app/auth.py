@@ -100,7 +100,7 @@ def logout(request: Request, response: Response, db: Db) -> None:
         )
     )
     db.commit()
-    response.delete_cookie("minos")
+    cookie(response, "minos", "", 0)
 
 
 @router.post("/redeem")
@@ -247,7 +247,7 @@ def callback(
     if not user or not user.active:
         return failed
     success = RedirectResponse(origin() + "/", 303)
-    success.delete_cookie("attempt")
+    cookie(success, "attempt", "", 0)
     signed_in(db, user, at, success, request)
     return success
 

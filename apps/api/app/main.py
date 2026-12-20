@@ -1,4 +1,5 @@
 import logging
+import os
 from collections.abc import Awaitable, Callable
 from typing import Literal
 
@@ -10,7 +11,12 @@ from pydantic import BaseModel
 from app import auth, policy
 from app.sessions import router as sessions_router
 
-app = FastAPI(title="Minos API", dependencies=[Depends(policy.write_origin)])
+app = FastAPI(
+    title="Minos API",
+    dependencies=[Depends(policy.write_origin)],
+    # FastAPI also hides Swagger and ReDoc when the schema URL is disabled.
+    openapi_url="/openapi.json" if os.getenv("MINOS_ENV") == "local" else None,
+)
 app.include_router(sessions_router)
 app.include_router(auth.router)
 
