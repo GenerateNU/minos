@@ -26,6 +26,7 @@ API, run from `apps/api`:
 - Test: `uv run pytest`
 - Lint and format: `uv run ruff check .` and `uv run ruff format .`
 - Type check: `uv run mypy app tests`
+- After changing an endpoint: `uv run python -m app.export_openapi`, then `pnpm gen:api` in `apps/web`. CI fails if either file is stale.
 
 Web, run from `apps/web` (pnpm comes from Corepack):
 
@@ -36,6 +37,7 @@ Web, run from `apps/web` (pnpm comes from Corepack):
 - Unused code and dependencies: `pnpm knip`
 - Type check: `pnpm typecheck`
 - Build: `pnpm build`
+- End-to-end: `pnpm e2e` (Playwright). Starts its own API and web app on ports 8100 and 3100 against a local `minos_e2e` database that it empties first. Screenshots land in `e2e/screenshots/`. First time: `pnpm exec playwright install chromium`.
 
 This Next.js version may differ from what you know. Read the guides in `apps/web/node_modules/next/dist/docs/` before writing web code.
 

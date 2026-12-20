@@ -30,6 +30,8 @@ coverage/
 *.pem
 
 # Playwright
+.next-e2e/
+apps/web/e2e/screenshots/
 test-results/
 playwright-report/
 playwright/.cache/

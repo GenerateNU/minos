@@ -78,7 +78,7 @@ export function StartInterview() {
       </label>
       <label className="block">
         <span className="font-plex text-xs uppercase tracking-widest">Cycle</span>
-        <select value={cycleId} onChange={(e) => setCycleId(e.target.value)} className={field}>
+        <select aria-label="Cycle" value={cycleId} onChange={(e) => setCycleId(e.target.value)} className={field}>
           {cycles.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
@@ -102,7 +102,7 @@ export function StartInterview() {
       <div className="grid grid-cols-[1fr_10rem] gap-4">
         <label className="block">
           <span className="font-plex text-xs uppercase tracking-widest">Template</span>
-          <select value={templateKey} onChange={(e) => setTemplateKey(e.target.value)} className={field}>
+          <select aria-label="Template" value={templateKey} onChange={(e) => setTemplateKey(e.target.value)} className={field}>
             {templates.map((t) => (
               <option key={`${t.id}@${t.version}`} value={`${t.id}@${t.version}`}>
                 {t.name} v{t.version}
@@ -112,7 +112,7 @@ export function StartInterview() {
         </label>
         <label className="block">
           <span className="font-plex text-xs uppercase tracking-widest">Length</span>
-          <select value={format} onChange={(e) => setFormat(e.target.value)} className={field}>
+          <select aria-label="Length" value={format} onChange={(e) => setFormat(e.target.value)} className={field}>
             {formats.map((f) => (
               <option key={f} value={f}>
                 {f} min
