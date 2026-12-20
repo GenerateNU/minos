@@ -17,6 +17,7 @@ export function StaffPanel({ user }: { user: Person }) {
   const [link, setLink] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
     let live = true;
@@ -26,6 +27,14 @@ export function StaffPanel({ user }: { user: Person }) {
     );
     return () => { live = false; };
   }, []);
+
+  useEffect(() => {
+    const deadlines = staff?.pending.map(entry => Date.parse(entry.expires)) ?? [];
+    const next = Math.min(...deadlines.filter(time => time > now));
+    if (!Number.isFinite(next)) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), next - Date.now());
+    return () => window.clearTimeout(timer);
+  }, [staff, now]);
 
   async function perform(path: string, body: object, form?: HTMLFormElement) {
     setBusy(true);
@@ -52,7 +61,7 @@ export function StaffPanel({ user }: { user: Person }) {
 
   return <fieldset disabled={busy || !staff}>
     <h3 className="font-serif text-3xl">Email allowlist</h3>
-    <p className="mt-2">Staff can sign in with their approved Google account as soon as you add them.</p>
+    <p className="mt-2">Staff have 14 days to sign in with their approved Google account. You can re-add an expired email.</p>
     <form className="my-6 flex flex-wrap items-end gap-4" onSubmit={event => {
       event.preventDefault();
       const form = event.currentTarget;
@@ -70,13 +79,20 @@ export function StaffPanel({ user }: { user: Person }) {
       <button className="min-h-12 bg-clay px-5 text-paper">Add to allowlist</button>
     </form>
     {notice && <p role="alert" className="text-clay">{notice}</p>}
-    {staff?.pending.map(({email, role}) =>
-      <div key={email} className="flex flex-wrap items-center gap-4 border-t border-rule py-2">
-        <span className="mr-auto">{email}</span>
-        <span>{role} &middot; Pending</span>
+    {staff?.pending.map(({email, role, expires}) => {
+      const deadline = new Date(expires);
+      const expired = deadline.getTime() <= now;
+      return <div key={email} className="flex flex-wrap items-center gap-4 border-t border-rule py-2">
+        <div className="mr-auto">
+          <span>{email}</span> &middot; {role}
+          <time dateTime={expires} className="block text-sm">
+            {expired ? "Expired" : "Expires"} {deadline.toLocaleString()}
+          </time>
+        </div>
+        {expired && <button className={action} onClick={() => perform("allowlist", {email, role})}>Re-add</button>}
         <button className={action} onClick={() => perform("revoke", {email})}>Remove</button>
-      </div>
-    )}
+      </div>;
+    })}
     <h3 className="mt-12 mb-4 font-serif text-3xl">Active accounts</h3>
     {link && <label className="mb-6 block">
       Share privately after verifying the recipient. This link works once for 10 minutes.

@@ -15,13 +15,20 @@ from app.policy import digest, fallback_role, origin, serialize
 from app.tables import Account, Credential, PendingStaff
 
 
-def allow(db: Session, email: str, role: str) -> None:
+def allow(db: Session, email: str, role: str, at: datetime) -> None:
     email = email.lower()
     if not re.fullmatch(r"[^@\s]+@[^@\s]+", email):
         raise HTTPException(422, "Invalid email")
-    if db.scalar(select(Account).filter_by(email=email)) or db.get(PendingStaff, email):
+    entry = db.get(PendingStaff, email)
+    if db.scalar(select(Account).filter_by(email=email)) or (
+        entry and entry.expires > at
+    ):
         raise HTTPException(409, "Already listed or enrolled")
-    db.add(PendingStaff(email=email, role=role))
+    if entry is None:
+        entry = PendingStaff(email=email)
+        db.add(entry)
+    entry.role = role
+    entry.expires = at + timedelta(days=14)
     db.commit()
 
 
@@ -49,7 +56,7 @@ def issue(db: Session, action: str, email: str, at: datetime) -> str:
         if db.scalar(select(Account)):
             raise HTTPException(409, "Already bootstrapped")
         db.execute(delete(PendingStaff))
-        allow(db, email, "Chief")
+        allow(db, email, "Chief", at)
         return "First Chief listed. Sign in with Google at " + origin()
     target = db.scalar(select(Account).filter_by(email=email.lower()))
     if not target:

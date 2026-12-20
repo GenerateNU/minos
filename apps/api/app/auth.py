@@ -230,7 +230,11 @@ def callback(
     user = db.scalar(select(Account).filter_by(subject=sub))
     if user is None:
         entry = db.get(PendingStaff, email.lower())
-        if not entry or db.scalar(select(Account).filter_by(email=entry.email)):
+        if (
+            not entry
+            or entry.expires <= at
+            or db.scalar(select(Account).filter_by(email=entry.email))
+        ):
             return failed
         user = Account(subject=sub, email=entry.email, role=entry.role)
         db.delete(entry)
@@ -245,8 +249,8 @@ def callback(
 
 
 @admin.post("/allowlist")
-def add_entry(body: Entry, db: Db) -> None:
-    accounts.allow(db, body.email, body.role)
+def add_entry(body: Entry, db: Db, at: Now) -> None:
+    accounts.allow(db, body.email, body.role, at)
 
 
 def target(db: Session, body: Target) -> Account:
@@ -261,9 +265,13 @@ def fallback(body: Target, db: Db, at: Now) -> Link:
     return Link(url=accounts.fallback(db, target(db, body), at))
 
 
+class PendingEntry(Entry):
+    expires: datetime
+
+
 class Staff(BaseModel):
     people: list[Person]
-    pending: list[Entry]
+    pending: list[PendingEntry]
 
 
 class Address(BaseModel):
@@ -300,7 +308,9 @@ def staff(db: Db) -> Staff:
         )
     ]
     pending = db.scalars(select(PendingStaff).order_by(PendingStaff.email))
-    return Staff(people=people, pending=[Entry.model_validate(e) for e in pending])
+    return Staff(
+        people=people, pending=[PendingEntry.model_validate(e) for e in pending]
+    )
 
 
 def change(db: Session, body: Target, disable: bool) -> None:

@@ -187,6 +187,7 @@ class PendingStaff(Base):
     __table_args__ = (CheckConstraint("role in ('Chief','Interviewer')"),)
     email: Mapped[str] = mapped_column(primary_key=True)
     role: Mapped[str]
+    expires: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class Credential(Base):

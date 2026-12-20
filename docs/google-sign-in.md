@@ -63,6 +63,8 @@ If dependencies are already installed and pnpm is unavailable, use `npx.cmd --ye
 
 Open http://localhost:3000 and sign in with your Chief Google account. In **Staff**, enter the second Google email, choose **Interviewer** and click **Add to allowlist**. Open the same home page in a separate browser profile and sign in with the second account. There is no enrollment link.
 
+First sign-in must happen within 14 days. If the first Chief approval expires, repeat bootstrap. For other staff, check the expiry in **Staff** and choose **Re-add** to renew the same role. After enrollment, use **Disable** to block access.
+
 ## Recovery
 
 For a Google outage, a server operator can run `uv run --env-file .env python -m app.accounts recover chief@example.org` for an active Chief. Verify the recipient separately. Share the printed link privately. It expires after ten minutes or one use. Never paste links into issues, logs or screenshots. Configure any future proxy to omit callback queries from access logs.

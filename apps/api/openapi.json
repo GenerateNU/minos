@@ -1082,6 +1082,42 @@
         }
       }
     },
+    "/auth/revoke-link": {
+      "post": {
+        "summary": "Revoke Link",
+        "operationId": "revoke_link_auth_revoke_link_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Address"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/staff": {
       "post": {
         "summary": "Staff",
@@ -1871,6 +1907,34 @@
         ],
         "title": "NewSession"
       },
+      "PendingEntry": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "Interviewer",
+              "Chief"
+            ],
+            "title": "Role"
+          },
+          "expires": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "role",
+          "expires"
+        ],
+        "title": "PendingEntry"
+      },
       "Person": {
         "properties": {
           "id": {
@@ -2172,7 +2236,7 @@
           },
           "pending": {
             "items": {
-              "$ref": "#/components/schemas/Entry"
+              "$ref": "#/components/schemas/PendingEntry"
             },
             "type": "array",
             "title": "Pending"

@@ -431,6 +431,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/revoke-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke Link */
+        post: operations["revoke_link_auth_revoke_link_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/staff": {
         parameters: {
             query?: never;
@@ -780,6 +797,21 @@ export interface components {
             /** Candidate Email */
             candidate_email?: string | null;
         };
+        /** PendingEntry */
+        PendingEntry: {
+            /** Email */
+            email: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "Interviewer" | "Chief";
+            /**
+             * Expires
+             * Format: date-time
+             */
+            expires: string;
+        };
         /** Person */
         Person: {
             /**
@@ -905,7 +937,7 @@ export interface components {
             /** People */
             people: components["schemas"]["Person"][];
             /** Pending */
-            pending: components["schemas"]["Entry"][];
+            pending: components["schemas"]["PendingEntry"][];
         };
         /** Target */
         Target: {
@@ -1783,6 +1815,39 @@ export interface operations {
         };
     };
     revoke_auth_revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Address"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_link_auth_revoke_link_post: {
         parameters: {
             query?: never;
             header?: never;
