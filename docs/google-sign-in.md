@@ -3,7 +3,7 @@
 Local settings for [spec 07](specs/07-accounts-and-auth.md).
 
 1. Create or select a development project in [Google Cloud](https://console.cloud.google.com/). Open Google Auth Platform, Branding, Get started. Use Minos Local, your support email and your developer contact email. Choose External, accept the policy and create. Skip optional logo and domain fields.
-2. Under Audience keep Testing and add the Chief and Interviewer Google addresses as test users. Minos still requires invitations.
+2. Under Audience keep Testing and add the Chief and Interviewer Google addresses as test users. Both addresses also need approval in Minos.
 3. Under Data Access select openid and https://www.googleapis.com/auth/userinfo.email only. The request uses openid email. No Drive, Gmail or profile access.
 4. Under Clients choose Create client, Web application, Minos Local Web. Leave Authorized JavaScript origins blank. Add exactly one Authorized redirect URI with no trailing slash.
 
@@ -49,7 +49,7 @@ uv run --env-file .env python -m app.accounts bootstrap $chief
 uv run --env-file .env uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-Keep the printed link private. Repeating bootstrap before enrollment replaces it. Once an account exists, bootstrap refuses to run.
+Bootstrap lists the first Chief email. Repeating it before enrollment replaces that entry. Once an account exists, bootstrap refuses to run.
 
 In a second PowerShell terminal at the repo root, start the web app with Node 24 and pnpm.
 
@@ -61,7 +61,7 @@ pnpm dev --port 3000
 
 If dependencies are already installed and pnpm is unavailable, use `npx.cmd --yes node@24 ./node_modules/next/dist/bin/next dev --port 3000` from apps/web.
 
-Open the printed localhost link and choose **Continue with Google** with your Chief account. Open **Manage staff**, enter the second account's Google email, select **Interviewer** and choose **Create invite**. Copy the private link. Open it in a separate browser profile and use the second account. Invites expire after 48 hours and work once.
+Open http://localhost:3000 and sign in with your Chief Google account. In **Staff**, enter the second Google email, choose **Interviewer** and click **Add to allowlist**. Open the same home page in a separate browser profile and sign in with the second account. There is no enrollment link.
 
 ## Recovery
 

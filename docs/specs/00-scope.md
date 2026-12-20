@@ -16,7 +16,7 @@ Leaders rotate every semester, so optimize for readable, lean, easily maintained
 - Debrief scorecard per candidate: levels with evidence, total, red flags, what they did well, recording link, Chief decision.
 - Candidate list per cycle with comparison across candidates and CSV export.
 - Live shared whiteboard.
-- Accounts created from invite links. Candidates use a link with no account.
+- Accounts created from an email allowlist on first Google sign-in. Candidates use a link with no account.
 - Raw event recording.
 - Score distribution page per criterion (Chiefs only).
 
@@ -36,7 +36,7 @@ Leaders rotate every semester, so optimize for readable, lean, easily maintained
 - **Admins** (Chiefs): templates, candidates, cycles, all scores, calibration.
 - **Leads** (TLs and PLs): run interviews.
 
-Admins invite people with an expiring, single-use link, and the person creates their account from it. Leads run interviews, see only their own sessions, and create an expiring link for each candidate. Staff sign in with Google as described in [spec 07](07-accounts-and-auth.md).
+Chiefs add staff by email and role. Leads run interviews, see only their own sessions, and create an expiring link for each candidate. Staff sign in with Google as described in [spec 07](07-accounts-and-auth.md).
 
 ## Success
 

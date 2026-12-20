@@ -6,7 +6,7 @@ How the console, scorecard and candidate view talk to the API. Scoring rules are
 
 Postgres tables, one migration:
 
-- `cycles`: id, name (unique), created_at. No candidate data.
+- `cycles`: id, name (unique), active, created_at. No candidate data.
 - `interview_sessions`: id, cycle, template id and version, template snapshot, format, candidate name and optional email, recording link, current part, strengths, status (`in_progress` or `submitted`), submitted_at, decision and rationale, decided_at, created_at.
 - `scores`: one row per session and criterion, with level (empty until picked) and evidence.
 - `session_red_flags`: one row per raised flag, with an optional note. Lowering the flag deletes the row; the event log keeps the history.
@@ -18,7 +18,8 @@ Every table that holds candidate data is the session or points at it with `ON DE
 
 ## Endpoints
 
-- `GET /cycles`, `POST /cycles` (name).
+- `GET /cycles` includes the active flag. Only Chiefs can create a cycle with `POST /cycles` (name) or set the active cycle with `PUT /cycles/{cycle_id}/active`. There is at most one active cycle.
+- `GET /sessions` returns visible session summaries, newest first. Each has id, cycle id, candidate name, interviewer email, status and whether a decision is needed. The API filters by role before returning data. A submitted session without a decision needs a decision. Exclude evidence, notes, scores and candidate email.
 - `GET /templates`: id, version and name of each imported template.
 - `POST /sessions`: cycle, template id and version, format, candidate name, optional email. Snapshots the template and starts the first part.
 - `GET /sessions/{id}`: the interviewer view. The snapshot, every score, flag, note and hint used, strengths, recording link, status, decision, seconds per part, and the totals (total, maximum, number scored, needs discussion, what is missing by part).

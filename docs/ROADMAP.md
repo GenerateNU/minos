@@ -12,7 +12,7 @@ In:
 - Interviewer console
 - Debrief scorecard
 - Live shared whiteboard, with candidate session links
-- Google sign-in with invite binding and Chief and Interviewer roles
+- Google sign-in with a staff allowlist and Chief and Interviewer roles
 - Deploy
 
 Deferred until after testing:
@@ -40,9 +40,9 @@ Carry forward the independent review of [PR 12](https://github.com/GenerateNU/mi
 - Issue a CLI link, then revoke it through `/auth/revoke`, demote the Chief or disable the Chief before redemption. All three should invalidate it. Keep the demotion case already tested.
 - Run the CLI itself. Check argument parsing, the single private link on success and the exit code and output from `parser.error`.
 
-### Invite binding
+### Allowlist enrollment
 
-- Keep cancellation without a code and failed exchange retry coverage. Check that neither the redirect nor the response reveals the invited address on any failure.
+- Keep cancellation without a code and failed exchange retry coverage. Check that neither the redirect nor the response reveals a pending address on any failure.
 - Test mixed case on the Google side too. Check non-ASCII addresses against the rule to ignore case only.
 - Race first-Chief bootstrap requests through redemption. Exactly one first Chief can enroll.
 
@@ -53,14 +53,13 @@ Carry forward the independent review of [PR 12](https://github.com/GenerateNU/mi
 
 ### Same-origin proxy
 
-- Add a repeatable Playwright run with `next build` and `next start` alongside dev. Check that Cache-Control: no-store survives the /api proxy and that opening an invite or recovery link removes the secret from the address bar.
+- Add a repeatable Playwright run with `next build` and `next start` alongside dev. Check that Cache-Control: no-store survives the /api proxy and that opening a recovery link removes the secret from the address bar.
 - Test HideCallback with access logs containing a callback query. Confirm the query stays out of logs.
 - Cookies ignore ports. On localhost the minos cookie can also reach the API on port 8000. Keep direct API Origin checks and test writes from the wrong port.
 
 ### Migration and test cleanup
 
 - Test the migration against existing interviews. It must stop without deleting data or assigning an owner.
-- Remove the misleading comment and unused Chief cookie from `test_revoke_pending_and_login`.
 
 ## Later
 
