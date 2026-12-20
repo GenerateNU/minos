@@ -86,8 +86,8 @@ Validation fails at load and in CI.
 4. Every `criterion_ids` entry exists. A section scoped criterion appears in that section's `criterion_ids` and nowhere else. `overall` criteria appear in no section and are scored once after the interview.
 5. A criterion's scope and a red flag's section_id, when set, name a real section.
 6. For each format, section minutes sum to `total_minutes`, every section has minutes for every format, and no section has minutes for a format the template does not define.
-7. A `code` material has content. A `link`, `image` or `file` material has a url. Only a `code` material can be `editable`.
-7a. Only a whiteboard section can have a `starting_scene`. Each element in it has an `id` and a `type`, and ids are unique within the scene.
+7. A `code` material has content. A `link`, `image` or `file` material has a url. Only a `code` material can be `editable`, and `editable` is `true` or `false` (not `"yes"` or `1`).
+7a. Only a whiteboard section can have a `starting_scene`. Each element in it is an object with a non-empty text `id` and `type`, and ids are unique within the scene. Two sections can reuse an id. Elements are stored exactly as written.
 8. A template has at least one section and at least one criterion.
 9. Unknown fields (for example a typo like `minuts`) and unknown values (for example section type `essay`, audience `everyone` or material kind `video`) are rejected, not ignored.
 
