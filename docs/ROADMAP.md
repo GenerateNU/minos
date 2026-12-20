@@ -48,5 +48,5 @@ Order: finish template validation, then a throwaway spike of the whiteboard rela
 
 ## Open questions
 
-- Where to host the API. It must support WebSockets and not sleep during an interview.
+- Where to host, decided in the deploy PR. There is no custom domain yet. Either a Generate subdomain (for example `minos.<domain>` and `api.minos.<domain>`), or one Render service serving the web app and the API from one origin. Render's free tier while testing, paid only during interview weeks if needed. It must support WebSockets and not sleep during an interview. Until then, sign-in assumes the web app and API share one origin (same-site cookies), and nothing is designed around a cross-site setup.
 - The "what this candidate does well" line: proposed, confirm before building.

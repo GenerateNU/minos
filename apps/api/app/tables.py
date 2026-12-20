@@ -1,9 +1,20 @@
 """Database tables. Alembic builds migrations from these."""
 
+import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, Integer, String, func
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Identity,
+    Integer,
+    String,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -21,3 +32,130 @@ class TemplateRecord(Base):
     imported_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class CycleRecord(Base):
+    """An interview cycle, for example Spring 2027. Holds no candidate data."""
+
+    __tablename__ = "cycles"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String, unique=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+# Candidate data lives only in interview_sessions and the tables below it, which
+# all point at the session with ON DELETE CASCADE (spec 06). Deleting a cycle's
+# sessions deletes all of it, and tests check every table.
+
+
+class InterviewSessionRecord(Base):
+    """One interview of one candidate, with its template snapshot."""
+
+    __tablename__ = "interview_sessions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["template_id", "template_version"],
+            ["templates.id", "templates.version"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("status IN ('in_progress', 'submitted')", name="status"),
+        CheckConstraint(
+            "decision IS NULL OR decision IN ('strong', 'maybe', 'not_yet')",
+            name="decision",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    cycle_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("cycles.id", ondelete="RESTRICT"), index=True
+    )
+    template_id: Mapped[str] = mapped_column(String)
+    template_version: Mapped[int] = mapped_column(Integer)
+    template_snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    format: Mapped[str] = mapped_column(String)
+    candidate_name: Mapped[str] = mapped_column(String)
+    candidate_email: Mapped[str | None] = mapped_column(String)
+    recording_url: Mapped[str | None] = mapped_column(String)
+    # Empty on wrap up, after the last part.
+    current_section_id: Mapped[str | None] = mapped_column(String)
+    strengths: Mapped[str] = mapped_column(String, default="")
+    status: Mapped[str] = mapped_column(String, default="in_progress")
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decision: Mapped[str | None] = mapped_column(String)
+    decision_rationale: Mapped[str | None] = mapped_column(String)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+def session_id_column() -> Mapped[uuid.UUID]:
+    """The link from a candidate data table to its session.
+
+    Returns:
+        A primary key column that is deleted with the session.
+    """
+    return mapped_column(
+        ForeignKey("interview_sessions.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class ScoreRecord(Base):
+    """A criterion's level and evidence. The level is empty until picked."""
+
+    __tablename__ = "scores"
+
+    session_id: Mapped[uuid.UUID] = session_id_column()
+    criterion_id: Mapped[str] = mapped_column(String, primary_key=True)
+    level: Mapped[int | None] = mapped_column(Integer)
+    evidence: Mapped[str] = mapped_column(String, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class RedFlagRecord(Base):
+    """A raised red flag. Lowering it deletes the row; events keep history."""
+
+    __tablename__ = "session_red_flags"
+
+    session_id: Mapped[uuid.UUID] = session_id_column()
+    red_flag_id: Mapped[str] = mapped_column(String, primary_key=True)
+    note: Mapped[str] = mapped_column(String, default="")
+    raised_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class SectionNoteRecord(Base):
+    """The interviewer's private notes on one part."""
+
+    __tablename__ = "section_notes"
+
+    session_id: Mapped[uuid.UUID] = session_id_column()
+    section_id: Mapped[str] = mapped_column(String, primary_key=True)
+    text: Mapped[str] = mapped_column(String)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class HintUsedRecord(Base):
+    """A hint the interviewer marked as given."""
+
+    __tablename__ = "hints_used"
+
+    session_id: Mapped[uuid.UUID] = session_id_column()
+    section_id: Mapped[str] = mapped_column(String, primary_key=True)
+    hint_index: Mapped[int] = mapped_column(Integer, primary_key=True)
+    used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class EventRecord(Base):
+    """Something that happened in a session. Data holds ids and numbers only."""
+
+    __tablename__ = "session_events"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("interview_sessions.id", ondelete="CASCADE"), index=True
+    )
+    type: Mapped[str] = mapped_column(String)
+    section_id: Mapped[str | None] = mapped_column(String)
+    data: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

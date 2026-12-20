@@ -1,6 +1,9 @@
 import os
+from collections.abc import Iterator
+from functools import cache
 
-from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy import Engine, create_engine
+from sqlalchemy.orm import DeclarativeBase, Session
 
 
 class Base(DeclarativeBase):
@@ -27,3 +30,23 @@ def database_url() -> str:
             "and run commands with `uv run --env-file .env ...`."
         )
     return url
+
+
+@cache
+def engine() -> Engine:
+    """Create the API's database engine once, on first use.
+
+    Returns:
+        An engine for DATABASE_URL.
+    """
+    return create_engine(database_url())
+
+
+def get_db() -> Iterator[Session]:
+    """Give a request its own database session, closed afterwards.
+
+    Yields:
+        A session. Endpoints commit their own changes.
+    """
+    with Session(engine()) as session:
+        yield session

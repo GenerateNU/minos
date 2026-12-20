@@ -26,6 +26,7 @@ API, run from `apps/api`:
 - Test: `uv run pytest`
 - Lint and format: `uv run ruff check .` and `uv run ruff format .`
 - Type check: `uv run mypy app tests`
+- After changing an endpoint: `uv run python -m app.export_openapi`, then `pnpm gen:api` in `apps/web`. CI fails if either file is stale.
 
 Web, run from `apps/web` (pnpm comes from Corepack):
 
@@ -36,6 +37,7 @@ Web, run from `apps/web` (pnpm comes from Corepack):
 - Unused code and dependencies: `pnpm knip`
 - Type check: `pnpm typecheck`
 - Build: `pnpm build`
+- End-to-end: `pnpm e2e` (Playwright). Starts its own API and web app on ports 8100 and 3100 against a local `minos_e2e` database that it empties first. Screenshots land in `e2e/screenshots/`. First time: `pnpm exec playwright install chromium`.
 
 This Next.js version may differ from what you know. Read the guides in `apps/web/node_modules/next/dist/docs/` before writing web code.
 
@@ -88,6 +90,8 @@ The human reviews specs, failure lists, decisions, and anything touching authori
 - No AI attribution: no Co-Authored-By trailer on commits, no "Generated with" line in PRs.
 - PR descriptions use the template in `.github`.
 - A PR that changes the UI includes screenshots in "How to check", captured with Playwright. For live or interactive features, such as the whiteboard, say what to record and Jerome adds a short clip.
+- Put 3 to 5 key screenshots inline in the PR description with `gh pr edit --attach 'PATH#ALT TEXT'` (or `gh pr create --attach`). Reference each one in the body as `![alt text](./PATH)` so gh swaps in the uploaded link. Every screenshot needs alt text.
+- Never commit screenshots to the repo. Screenshots only ever show made-up candidate data.
 
 ## Definition of done
 

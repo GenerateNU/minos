@@ -45,7 +45,7 @@ Scores are shown as Roman numerals I, II, III with the label (Not yet, Meets, St
 - The main column shows the current part.
 - A tray pinned to the bottom holds the score tiles for the current criterion, the red flags and submit. Overall criteria are scored last in the tray.
 
-The console must be calm to run live: no modals mid interview, no layout shift when a hint is revealed, targets at least 44px, usable on a laptop in a video call.
+The console must be calm to run live: no modals mid interview, no layout shift when a hint is marked used, targets at least 44px, usable on a laptop in a video call.
 
 ## Debrief scorecard
 

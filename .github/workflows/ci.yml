@@ -42,7 +42,10 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy app tests
       - run: uv run alembic upgrade head
+      - run: uv run alembic check
       - run: uv run pytest
+      # The committed OpenAPI schema must match the code.
+      - run: uv run python -m app.export_openapi && git diff --exit-code openapi.json
 
   web:
     runs-on: ubuntu-latest
@@ -57,8 +60,54 @@ jobs:
       # pnpm comes from the packageManager field in package.json.
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
+      # The committed API types must match the committed OpenAPI schema.
+      - run: pnpm gen:api && git diff --exit-code lib/api-types.ts
       - run: pnpm lint
       - run: pnpm knip
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+
+  # Playwright drives the real web app and API against Postgres. The API job
+  # already checks migrations; this one resets its own minos_e2e database.
+  e2e:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    services:
+      db:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: minos
+          POSTGRES_PASSWORD: minos
+          POSTGRES_DB: minos
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U minos -d minos"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          working-directory: apps/api
+      - run: uv sync --locked
+        working-directory: apps/api
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-screenshots
+          path: |
+            apps/web/e2e/screenshots/
+            apps/web/test-results/
+          if-no-files-found: ignore
