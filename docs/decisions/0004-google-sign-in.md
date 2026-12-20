@@ -16,4 +16,6 @@ Use opaque server-side sessions with a host-only cookie. Serve web and API on on
 
 ## Consequences
 
+First enrollment relies on Google's verified email claim alone. This avoids a separate inbox challenge and supports Google accounts with non-Gmail addresses. For addresses outside Gmail and Google Workspace, Google may have verified the mailbox when the account was created even though ownership has since changed. [Google's verification guidance](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token) explains this limitation. Chiefs should confirm the address before adding a person, especially a Chief. Pending approvals expire after 14 days to limit stale access. Expiry does not prove current mailbox ownership. After enrollment only the bound Google subject identifies the account.
+
 The allowlist removes the need to deliver an enrollment secret. A Chief should remove pending entries when access is no longer intended. Minos needs a Google OAuth client and a working Google connection for enrollment. It stores no Google access or refresh tokens. During a Google outage signed-out Chiefs need a server operator. Minos owns revocation, session ownership and all permission checks. See [spec 07](../specs/07-accounts-and-auth.md).

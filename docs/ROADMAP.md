@@ -37,14 +37,15 @@ Carry forward the independent review of [PR 12](https://github.com/GenerateNU/mi
 ### Chief recovery
 
 - Exercise `accounts.issue` for an Interviewer (refused), a disabled Chief and an unknown email (both 404). Check that the web fallback refuses another Chief as well as the caller.
-- Issue a CLI link, then revoke it through `/auth/revoke`, demote the Chief or disable the Chief before redemption. All three should invalidate it. Keep the demotion case already tested.
+- Issue a CLI link, then revoke it through `/auth/revoke-link`, demote the Chief or disable the Chief before redemption. All three should invalidate it. Keep the demotion case already tested.
 - Run the CLI itself. Check argument parsing, the single private link on success and the exit code and output from `parser.error`.
 
 ### Allowlist enrollment
 
 - Keep cancellation without a code and failed exchange retry coverage. Check that neither the redirect nor the response reveals a pending address on any failure.
-- Test mixed case on the Google side too. Check non-ASCII addresses against the rule to ignore case only.
-- Race first-Chief bootstrap requests through redemption. Exactly one first Chief can enroll.
+- Race two first sign-ins for one pending email. Only one account can be created and the losing subject cannot claim it.
+- Race removal against enrollment using separate database connections. Verify the outcome matches one of the two sequential orders covered in PR 12.
+- Race bootstrap against the first Chief's Google sign-in. Only one first Chief may enroll and no stale bootstrap entry may survive.
 
 ### Logout and expiry
 

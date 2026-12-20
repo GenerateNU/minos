@@ -11,7 +11,11 @@ PR 3. [Decision 0004](../decisions/0004-google-sign-in.md) updates spec 00. Chie
 5. Recheck access in the enrollment transaction. Consume the pending entry, create the account with the stored role and unique Google subject, and issue the login atomically. Concurrent sign-ins cannot enroll the same address twice.
 6. Show the signed-in identity, role and Sign out. A Chief can disable staff or demote another Chief to Interviewer. Serialize changes so the last active Chief can never be disabled or demoted, even by concurrent requests. End all their logins and invalidate outstanding links immediately. Keep interview attribution. Demotion takes effect immediately and revokes outstanding credentials.
 
-Pending entries remain until removed or used. Adding an already pending address returns 409. To change a pending role, remove and re-add the entry. The upgrade converts unexpired invitations to pending staff without retaining enrollment tokens. Existing accounts, interview history and outage logins remain intact.
+Pending entries, including first-Chief approval, expire exactly 14 days after creation. Check expiry at enrollment even if sign-in started earlier. Staff shows the expiry date and time for each entry. Mark expired entries and allow a Chief to add the address again with a fresh 14 days and the selected role. Duplicate active approvals return 409. To change a pending role before expiry, remove and re-add the entry. Expiry has no effect on enrolled accounts.
+
+If Remove succeeds first, the next enrollment attempt fails. If enrollment succeeds first, Remove returns 409 and Staff shows "Already enrolled — use Disable instead." Refresh Staff so the Chief can act on the enrolled account. Removing a pending entry never revokes an outage link or changes a login. Revoke link is a separate action.
+
+Verified non-Gmail addresses are eligible, including accounts without a Google Workspace domain. See decision 0004 for the risk. Matching uses Python's lowercase conversion. We have not specified special handling for non-ASCII case mappings or Unicode normalization.
 
 ## When Google sign-in fails
 
