@@ -12,6 +12,7 @@ Local settings for [spec 07](specs/07-accounts-and-auth.md).
 5. Create the client. Save its ID and secret privately when shown. Add these lines to the ignored apps/api/.env alongside the existing local database setting, replacing the placeholders.
 
    ```dotenv
+   MINOS_ENV=local
    APP_ORIGIN=http://localhost:3000
    GOOGLE_CLIENT_ID=replace-with-client-id
    GOOGLE_CLIENT_SECRET=replace-with-client-secret
@@ -19,17 +20,50 @@ Local settings for [spec 07](specs/07-accounts-and-auth.md).
 
 Open the app on localhost:3000. The web server forwards /api/auth/google/callback to FastAPI at http://127.0.0.1:8000/auth/google/callback. Only the browser-facing URL goes in Google Cloud. Do not register the API port, Playwright ports or a production URL. No web secrets or separate redirect variable. Restart the API after editing its environment.
 
-## Start and recover
+Set `MINOS_ENV=local` only on your workstation. Restart the API to enable [Swagger](http://127.0.0.1:8000/docs), [ReDoc](http://127.0.0.1:8000/redoc) and [OpenAPI](http://127.0.0.1:8000/openapi.json). Use the web origin for sign-in and staff actions.
 
-From apps/api with a local Docker database and no existing interviews, run:
+## Upgrade a local PR 2 database and enroll the first Chief
 
-```sh
-uv run --env-file .env alembic upgrade head
-uv run --env-file .env python -m app.accounts bootstrap chief@example.org
-uv run --env-file .env uvicorn app.main:app --reload
+Stop any old API and web servers. Start PowerShell at the repo root. Use the same Compose project that owns port 5433. These commands use the project named minos.
+
+```powershell
+docker compose -p minos up -d --wait db
+docker compose -p minos exec -T db psql -U minos -d minos -c "SELECT count(*) FROM interview_sessions;"
 ```
 
-Replace the example address with your Google address. Start the web app with pnpm dev in apps/web. Open the printed invite privately. Repeating bootstrap before enrollment replaces the first invite. After enrollment use Manage staff to invite others.
+If the count is positive and the interviews are disposable, the following command permanently deletes all local interviews and their dependent data. It preserves cycles and templates. Skip it if the count is zero.
+
+```powershell
+docker compose -p minos exec -T db psql -U minos -d minos -v ON_ERROR_STOP=1 -c "DELETE FROM interview_sessions;"
+```
+
+In the same terminal, pin the API to Docker for this shell. Run each command only if the preceding one succeeded.
+
+```powershell
+Set-Location apps/api
+$env:DATABASE_URL = "postgresql+psycopg://minos:minos@localhost:5433/minos"
+uv sync --locked
+uv run --env-file .env alembic upgrade head
+$chief = Read-Host "First Chief Google email"
+uv run --env-file .env python -m app.accounts bootstrap $chief
+uv run --env-file .env uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+Keep the printed link private. Repeating bootstrap before enrollment replaces it. Once an account exists, bootstrap refuses to run.
+
+In a second PowerShell terminal at the repo root, start the web app with Node 24 and pnpm.
+
+```powershell
+Set-Location apps/web
+pnpm install --frozen-lockfile
+pnpm dev --port 3000
+```
+
+If dependencies are already installed and pnpm is unavailable, use `npx.cmd --yes node@24 ./node_modules/next/dist/bin/next dev --port 3000` from apps/web.
+
+Open the printed localhost link and choose **Continue with Google** with your Chief account. Open **Manage staff**, enter the second account's Google email, select **Interviewer** and choose **Create invite**. Copy the private link. Open it in a separate browser profile and use the second account. Invites expire after 48 hours and work once.
+
+## Recovery
 
 For a Google outage, a server operator can run `uv run --env-file .env python -m app.accounts recover chief@example.org` for an active Chief. Verify the recipient separately. Share the printed link privately. It expires after ten minutes or one use. Never paste links into issues, logs or screenshots. Configure any future proxy to omit callback queries from access logs.
 
