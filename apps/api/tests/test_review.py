@@ -37,6 +37,7 @@ def routes() -> set[tuple[str, str]]:
 
 def path_for(path: str, sid: str) -> str:
     return path.format(
+        cycle_id=sid,
         session_id=sid,
         criterion_id="visitor-needs",
         red_flag_id="unlabeled-loan",
