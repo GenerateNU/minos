@@ -96,4 +96,3 @@ test("Chief sets the active cycle and approves a Google account without a link",
   await expect(guest.getByText(email,{exact:true}).first()).toBeVisible();
   await guest.close();
 });
-
