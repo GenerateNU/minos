@@ -7,7 +7,7 @@ from hashlib import sha256
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
-from sqlalchemy import select, text
+from sqlalchemy import ColumnElement, select, text
 from sqlalchemy.orm import Session
 
 from app.clock import now
@@ -89,6 +89,16 @@ def can_remove(db: Session, target: Account) -> None:
 def fallback_role(target: Account, *, server: bool) -> None:
     if not target.active or target.role != ("Chief" if server else "Interviewer"):
         raise HTTPException(403, "Unavailable for this account")
+
+
+def overview_filter(user: Account) -> ColumnElement[bool]:
+    from app.tables import CycleRecord
+
+    if user.role == "Chief":
+        return InterviewSessionRecord.cycle_id.in_(
+            select(CycleRecord.id).where(CycleRecord.active)
+        )
+    return InterviewSessionRecord.interviewer_id == user.id
 
 
 def session_access(request: Request, db: Db, user: User) -> None:

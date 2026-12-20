@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from app import accounts, policy
 from app.policy import Db, Now, User, digest, origin, serialize
-from app.tables import Account, Attempt, Credential
+from app.tables import Account, Attempt, Credential, PendingStaff
 
 router = APIRouter(prefix="/auth")
 admin = APIRouter(dependencies=[Depends(policy.staff_change)])
@@ -34,7 +34,8 @@ class Person(BaseModel):
     role: str
 
 
-class Invitation(BaseModel):
+class Entry(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
     email: str
     role: Literal["Interviewer", "Chief"]
 
@@ -131,14 +132,13 @@ def google() -> OAuth2Client:
 
 
 @router.post("/google")
-def begin(body: Token, response: Response, db: Db, at: Now) -> Link:
+def begin(response: Response, db: Db, at: Now) -> Link:
     browser = token_urlsafe(32)
     attempt = Attempt(
         state=token_urlsafe(32),
         browser=digest(browser),
         nonce=token_urlsafe(32),
         verifier=token_urlsafe(48),
-        invite=digest(body.token) if body.token else None,
         expires=at + timedelta(minutes=10),
     )
     with google() as client:
@@ -228,23 +228,15 @@ def callback(
         return failed
     serialize(db)
     user = db.scalar(select(Account).filter_by(subject=sub))
-    if attempt.invite:
-        invite = db.scalar(
-            select(Credential)
-            .filter_by(kind="invite", digest=attempt.invite, email=email.lower())
-            .where(Credential.expires > at)
-        )
-        if (
-            user
-            or not invite
-            or db.scalar(select(Account).filter_by(email=email.lower()))
-        ):
+    if user is None:
+        entry = db.get(PendingStaff, email.lower())
+        if not entry or db.scalar(select(Account).filter_by(email=entry.email)):
             return failed
-        user = Account(subject=sub, email=invite.email, role=invite.role)
-        db.delete(invite)
+        user = Account(subject=sub, email=entry.email, role=entry.role)
+        db.delete(entry)
         db.add(user)
         db.flush()
-    if not user or not user.active:
+    if not user.active:
         return failed
     success = RedirectResponse(origin() + "/", 303)
     cookie(success, "attempt", "", 0)
@@ -252,9 +244,9 @@ def callback(
     return success
 
 
-@admin.post("/invite")
-def invite(body: Invitation, db: Db, at: Now) -> Link:
-    return Link(url=accounts.invite(db, body.email, body.role, at))
+@admin.post("/allowlist")
+def add_entry(body: Entry, db: Db) -> None:
+    accounts.allow(db, body.email, body.role)
 
 
 def target(db: Session, body: Target) -> Account:
@@ -271,7 +263,7 @@ def fallback(body: Target, db: Db, at: Now) -> Link:
 
 class Staff(BaseModel):
     people: list[Person]
-    pending: list[str]
+    pending: list[Entry]
 
 
 class Address(BaseModel):
@@ -281,7 +273,7 @@ class Address(BaseModel):
 @admin.post("/revoke")
 def revoke(body: Address, db: Db) -> None:
     email = body.email.lower()
-    db.execute(delete(Credential).filter_by(kind="invite", email=email))
+    db.execute(delete(PendingStaff).filter_by(email=email))
     db.execute(
         delete(Credential).where(
             Credential.kind == "login",
@@ -292,17 +284,15 @@ def revoke(body: Address, db: Db) -> None:
 
 
 @admin.post("/staff")
-def staff(db: Db, at: Now) -> Staff:
+def staff(db: Db) -> Staff:
     people = [
         Person.model_validate(u)
         for u in db.scalars(
             select(Account).where(Account.active).order_by(Account.email)
         )
     ]
-    pending = db.scalars(
-        select(Credential.email).filter_by(kind="invite").where(Credential.expires > at)
-    )
-    return Staff(people=people, pending=[e for e in pending if e])
+    pending = db.scalars(select(PendingStaff).order_by(PendingStaff.email))
+    return Staff(people=people, pending=[Entry.model_validate(e) for e in pending])
 
 
 def change(db: Session, body: Target, disable: bool) -> None:

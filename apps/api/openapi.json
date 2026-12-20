@@ -63,6 +63,46 @@
         }
       }
     },
+    "/cycles/{cycle_id}/active": {
+      "put": {
+        "summary": "Activate Cycle",
+        "operationId": "activate_cycle_cycles__cycle_id__active_put",
+        "parameters": [
+          {
+            "name": "cycle_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cycle Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cycle"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/templates": {
       "get": {
         "summary": "List Templates",
@@ -134,6 +174,26 @@
       }
     },
     "/sessions": {
+      "get": {
+        "summary": "List Sessions",
+        "operationId": "list_sessions_sessions_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SessionSummary"
+                  },
+                  "type": "array",
+                  "title": "Response List Sessions Sessions Get"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "summary": "Create Session",
         "operationId": "create_session_sessions_post",
@@ -850,16 +910,6 @@
       "post": {
         "summary": "Begin",
         "operationId": "begin_auth_google_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Token"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -867,16 +917,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Link"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -932,15 +972,15 @@
         }
       }
     },
-    "/auth/invite": {
+    "/auth/allowlist": {
       "post": {
-        "summary": "Invite",
-        "operationId": "invite_auth_invite_post",
+        "summary": "Add Entry",
+        "operationId": "add_entry_auth_allowlist_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Invitation"
+                "$ref": "#/components/schemas/Entry"
               }
             }
           },
@@ -951,9 +991,7 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Link"
-                }
+                "schema": {}
               }
             }
           },
@@ -1353,6 +1391,10 @@
       },
       "Cycle": {
         "properties": {
+          "active": {
+            "type": "boolean",
+            "title": "Active"
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -1365,6 +1407,7 @@
         },
         "type": "object",
         "required": [
+          "active",
           "id",
           "name"
         ],
@@ -1392,6 +1435,28 @@
           "rationale"
         ],
         "title": "DecisionIn"
+      },
+      "Entry": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "Interviewer",
+              "Chief"
+            ],
+            "title": "Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "role"
+        ],
+        "title": "Entry"
       },
       "Format": {
         "properties": {
@@ -1621,28 +1686,6 @@
         ],
         "title": "InterviewSession",
         "description": "The interviewer's view of a session."
-      },
-      "Invitation": {
-        "properties": {
-          "email": {
-            "type": "string",
-            "title": "Email"
-          },
-          "role": {
-            "type": "string",
-            "enum": [
-              "Interviewer",
-              "Chief"
-            ],
-            "title": "Role"
-          }
-        },
-        "type": "object",
-        "required": [
-          "email",
-          "role"
-        ],
-        "title": "Invitation"
       },
       "Level": {
         "properties": {
@@ -2074,6 +2117,50 @@
         "title": "Section",
         "description": "One part of the interview."
       },
+      "SessionSummary": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "cycle_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Cycle Id"
+          },
+          "candidate_name": {
+            "type": "string",
+            "title": "Candidate Name"
+          },
+          "interviewer_email": {
+            "type": "string",
+            "title": "Interviewer Email"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "in_progress",
+              "submitted"
+            ],
+            "title": "Status"
+          },
+          "needs_decision": {
+            "type": "boolean",
+            "title": "Needs Decision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "cycle_id",
+          "candidate_name",
+          "interviewer_email",
+          "status",
+          "needs_decision"
+        ],
+        "title": "SessionSummary"
+      },
       "Staff": {
         "properties": {
           "people": {
@@ -2085,7 +2172,7 @@
           },
           "pending": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/Entry"
             },
             "type": "array",
             "title": "Pending"

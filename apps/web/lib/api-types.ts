@@ -22,6 +22,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cycles/{cycle_id}/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Activate Cycle */
+        put: operations["activate_cycle_cycles__cycle_id__active_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/templates": {
         parameters: {
             query?: never;
@@ -63,7 +80,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** List Sessions */
+        get: operations["list_sessions_sessions_get"];
         put?: never;
         /** Create Session */
         post: operations["create_session_sessions_post"];
@@ -362,7 +380,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/auth/invite": {
+    "/auth/allowlist": {
         parameters: {
             query?: never;
             header?: never;
@@ -371,8 +389,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Invite */
-        post: operations["invite_auth_invite_post"];
+        /** Add Entry */
+        post: operations["add_entry_auth_allowlist_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -568,6 +586,8 @@ export interface components {
         };
         /** Cycle */
         Cycle: {
+            /** Active */
+            active: boolean;
             /**
              * Id
              * Format: uuid
@@ -585,6 +605,16 @@ export interface components {
             decision: "strong" | "maybe" | "not_yet";
             /** Rationale */
             rationale: string;
+        };
+        /** Entry */
+        Entry: {
+            /** Email */
+            email: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "Interviewer" | "Chief";
         };
         /**
          * Format
@@ -674,16 +704,6 @@ export interface components {
             totals: components["schemas"]["Totals"];
             /** Missing */
             missing: components["schemas"]["MissingPart"][];
-        };
-        /** Invitation */
-        Invitation: {
-            /** Email */
-            email: string;
-            /**
-             * Role
-             * @enum {string}
-             */
-            role: "Interviewer" | "Chief";
         };
         /**
          * Level
@@ -856,12 +876,36 @@ export interface components {
                 [key: string]: unknown;
             }[];
         };
+        /** SessionSummary */
+        SessionSummary: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Cycle Id
+             * Format: uuid
+             */
+            cycle_id: string;
+            /** Candidate Name */
+            candidate_name: string;
+            /** Interviewer Email */
+            interviewer_email: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "in_progress" | "submitted";
+            /** Needs Decision */
+            needs_decision: boolean;
+        };
         /** Staff */
         Staff: {
             /** People */
             people: components["schemas"]["Person"][];
             /** Pending */
-            pending: string[];
+            pending: components["schemas"]["Entry"][];
         };
         /** Target */
         Target: {
@@ -1002,6 +1046,37 @@ export interface operations {
             };
         };
     };
+    activate_cycle_cycles__cycle_id__active_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cycle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cycle"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_templates_templates_get: {
         parameters: {
             query?: never;
@@ -1050,6 +1125,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_sessions_sessions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionSummary"][];
                 };
             };
         };
@@ -1576,11 +1671,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["Token"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -1589,15 +1680,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Link"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1634,7 +1716,7 @@ export interface operations {
             };
         };
     };
-    invite_auth_invite_post: {
+    add_entry_auth_allowlist_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -1643,7 +1725,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Invitation"];
+                "application/json": components["schemas"]["Entry"];
             };
         };
         responses: {
@@ -1653,7 +1735,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Link"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

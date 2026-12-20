@@ -12,13 +12,14 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, field_validator
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app import policy, scoring
 from app.clock import now
 from app.db import get_db
 from app.tables import (
+    Account,
     CycleRecord,
     EventRecord,
     HintUsedRecord,
@@ -143,7 +144,8 @@ class DecisionIn(BaseModel):
 # Responses
 
 
-class Cycle(BaseModel):
+class Cycle(BaseModel, from_attributes=True):
+    active: bool
     id: uuid.UUID
     name: str
 
@@ -425,17 +427,32 @@ def saved(db: Session, found: InterviewSessionRecord, at: datetime) -> Interview
 @router.get("/cycles")
 def list_cycles(db: Db) -> list[Cycle]:
     rows = db.scalars(select(CycleRecord).order_by(CycleRecord.created_at))
-    return [Cycle(id=r.id, name=r.name) for r in rows]
+    return [Cycle.model_validate(r) for r in rows]
 
 
 @router.post("/cycles", dependencies=[Depends(policy.chief)])
 def create_cycle(body: NewCycle, db: Db) -> Cycle:
+    policy.serialize(db)
     if db.scalar(select(CycleRecord).filter_by(name=body.name)) is not None:
         raise HTTPException(422, "A cycle with that name already exists")
-    cycle = CycleRecord(name=body.name)
+    cycle = CycleRecord(
+        name=body.name, active=db.scalar(select(CycleRecord.id).limit(1)) is None
+    )
     db.add(cycle)
     db.commit()
-    return Cycle(id=cycle.id, name=cycle.name)
+    return Cycle.model_validate(cycle)
+
+
+@router.put("/cycles/{cycle_id}/active", dependencies=[Depends(policy.chief)])
+def activate_cycle(cycle_id: uuid.UUID, db: Db) -> Cycle:
+    policy.serialize(db)
+    cycle = db.get(CycleRecord, cycle_id)
+    if not cycle:
+        raise HTTPException(404, "Unknown cycle")
+    db.execute(update(CycleRecord).where(CycleRecord.active).values(active=False))
+    cycle.active = True
+    db.commit()
+    return Cycle.model_validate(cycle)
 
 
 @router.get("/templates")
@@ -458,6 +475,34 @@ def read_template(template_id: str, version: int, db: Db) -> Template:
 
 
 # Sessions
+
+
+class SessionSummary(BaseModel):
+    id: uuid.UUID
+    cycle_id: uuid.UUID
+    candidate_name: str
+    interviewer_email: str
+    status: Literal["in_progress", "submitted"]
+    needs_decision: bool
+
+
+@router.get("/sessions")
+def list_sessions(db: Db, user: policy.User) -> list[SessionSummary]:
+    s = InterviewSessionRecord
+    rows = db.execute(
+        select(
+            s.id,
+            s.cycle_id,
+            s.candidate_name,
+            Account.email.label("interviewer_email"),
+            s.status,
+            ((s.status == "submitted") & s.decision.is_(None)).label("needs_decision"),
+        )
+        .join(Account, s.interviewer_id == Account.id)
+        .where(policy.overview_filter(user))
+        .order_by(s.created_at.desc(), s.id)
+    )
+    return [SessionSummary.model_validate(row) for row in rows.mappings()]
 
 
 @router.post("/sessions")

@@ -1,4 +1,4 @@
-"""Issue bootstrap invitations and Chief recovery links on the server."""
+"""Manage the staff allowlist and Chief recovery on the server."""
 
 import argparse
 import re
@@ -12,28 +12,17 @@ from sqlalchemy.orm import Session
 from app.clock import now
 from app.db import engine
 from app.policy import digest, fallback_role, origin, serialize
-from app.tables import Account, Credential
+from app.tables import Account, Credential, PendingStaff
 
 
-def invite(db: Session, email: str, role: str, at: datetime) -> str:
+def allow(db: Session, email: str, role: str) -> None:
     email = email.lower()
     if not re.fullmatch(r"[^@\s]+@[^@\s]+", email):
         raise HTTPException(422, "Invalid email")
-    if db.scalar(select(Account).filter_by(email=email)):
-        raise HTTPException(409, "Already enrolled")
-    db.execute(delete(Credential).filter_by(kind="invite", email=email))
-    token = token_urlsafe(32)
-    db.add(
-        Credential(
-            kind="invite",
-            digest=digest(token),
-            email=email,
-            role=role,
-            expires=at + timedelta(hours=48),
-        )
-    )
+    if db.scalar(select(Account).filter_by(email=email)) or db.get(PendingStaff, email):
+        raise HTTPException(409, "Already listed or enrolled")
+    db.add(PendingStaff(email=email, role=role))
     db.commit()
-    return origin() + "/#invite=" + token
 
 
 def fallback(
@@ -59,8 +48,9 @@ def issue(db: Session, action: str, email: str, at: datetime) -> str:
     if action == "bootstrap":
         if db.scalar(select(Account)):
             raise HTTPException(409, "Already bootstrapped")
-        db.execute(delete(Credential).filter_by(kind="invite"))
-        return invite(db, email, "Chief", at)
+        db.execute(delete(PendingStaff))
+        allow(db, email, "Chief")
+        return "First Chief listed. Sign in with Google at " + origin()
     target = db.scalar(select(Account).filter_by(email=email.lower()))
     if not target:
         raise HTTPException(404, "Unknown account")
