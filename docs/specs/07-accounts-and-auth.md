@@ -39,6 +39,9 @@ Start the migration with empty local interview sessions as agreed. Keep cycles a
 
 ## Browser and API
 
+- Default to hiding /docs, /redoc and /openapi.json. Only an explicit MINOS_ENV=local enables them. CI exports the schema directly from the app.
+- Send Cache-Control: no-store on the home page, including the invite, recovery and sign-in failure views. Logout expires the login cookie with the same path, domain scope, Secure, HttpOnly and SameSite attributes used to issue it.
+- Accept only RS256 ID tokens. Require a matching authorized party (azp) if present, a nonempty email and a boolean true for email_verified. Reject issued-at times more than 60 seconds ahead to allow for clock drift. Existing accounts, including disabled ones, cannot be invited again in any casing (409).
 - The browser uses /api on the web origin. Forward /api/* to FastAPI /*, including redirects and cookies. Use the configured APP_ORIGIN for links and callback URLs. Never trust a forwarded host or arbitrary return URL. After sign-in return to the app home.
 - Request only openid and email. Use authorization code flow with PKCE S256. Bind random state and nonce to the initiating browser and invite for 10 minutes. Reject missing, mismatched, expired or replayed attempts. Verify the Google signature, issuer, audience, expiry, nonce, subject and verified email before issuing a login. Cancellation or provider failure leaves the invite usable and offers retry.
 - Use random opaque credentials with at least 256 bits of entropy. Store only digests of invite, fallback and login tokens. Put link secrets in URL fragments, remove them from the address bar and send them in POST bodies. Never log tokens, callback queries, cookies, email or candidate data, including in proxy logs. Use no-store and no-referrer on auth pages and private responses.
