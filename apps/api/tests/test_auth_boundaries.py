@@ -1,6 +1,7 @@
 """Exercise staff access and the Google client without contacting Google."""
 # ruff: noqa: F811
 
+import json
 import time
 from base64 import urlsafe_b64encode
 from hashlib import sha256
@@ -90,6 +91,12 @@ def test_demotion_revokes_access(client: TestClient, db: Session, clock: Clock) 
         "token_timeout",
         "wrong_key",
         "wrong_nonce",
+        "azp",
+        "future_iat",
+        "missing_email",
+        "string_verified",
+        "none",
+        "HS256",
         "keys_down",
         "missing_token",
     ],
@@ -137,7 +144,24 @@ def test_google_callback(
                 "email_verified": True,
                 "nonce": "wrong" if outcome == "wrong_nonce" else query["nonce"][0],
             }
+            if outcome == "azp":
+                claims["azp"] = "another-client"
+            if outcome == "future_iat":
+                claims["iat"] = now + 120
+            if outcome == "missing_email":
+                del claims["email"]
+            if outcome == "string_verified":
+                claims["email_verified"] = "true"
             encoded = jwt.encode({"alg": "RS256", "kid": "local"}, claims, key)
+            if outcome in {"none", "HS256"}:
+                # Unsupported algorithms must fail before any key is selected.
+                header = json.dumps({"alg": outcome, "kid": "local"}).encode()
+                payload = encoded.split(".")[1]
+                encoded = (
+                    urlsafe_b64encode(header).decode().rstrip("=") + "." + payload + "."
+                )
+                if outcome == "HS256":
+                    encoded += "AAAA"
             return httpx.Response(
                 200, json={"access_token": "local", "id_token": encoded}
             )
@@ -156,6 +180,17 @@ def test_google_callback(
     # Authlib may use HTTPX2 while the public keys use HTTPX.
     monkeypatch.setattr(OAuth2Client, "send", send)
     monkeypatch.setattr(httpx.Client, "send", send)
+    if outcome in {"none", "HS256"}:
+        from joserfc.errors import UnsupportedAlgorithmError
+
+        decode = jwt.decode
+
+        def check_algorithm(*args: object, **kwargs: object) -> None:
+            with pytest.raises(UnsupportedAlgorithmError) as error:
+                decode(*args, **kwargs)  # type: ignore[arg-type]
+            raise error.value
+
+        monkeypatch.setattr(jwt, "decode", check_algorithm)
     path = "/auth/google/callback?state=" + query["state"][0]
     path += "&error=access_denied" if outcome == "cancel" else "&code=sample"
     result = client.get(path, follow_redirects=False)

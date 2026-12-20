@@ -1,6 +1,13 @@
 ﻿import {test, expect} from "@playwright/test";
 import {google} from "./google";
 
+test("home and sign-in responses cannot be stored", async ({ request }) => {
+  for (const path of ["/", "/?signin=failed", "/api/auth/me", "/api/auth/google/callback"]) {
+    const response = await request.get(path, { maxRedirects: 0 });
+    expect(response.headers()["cache-control"], path).toContain("no-store");
+  }
+});
+
 test("Chief invites an Interviewer, who can return with a one-time link", async ({page,browser})=>{
   const chief = "chief@example.org";
   const email = "alex@example.org";

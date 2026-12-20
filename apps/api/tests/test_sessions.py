@@ -8,7 +8,8 @@ the fictional seed library template, so no real template content is used.
 import json
 import logging
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -104,6 +105,17 @@ def clock() -> Clock:
     return Clock()
 
 
+def request_db(db: Session) -> Callable[[], Iterator[Session]]:
+    # Share the rollback transaction, never the identity map or actor.
+    connection = db.get_bind()
+
+    def per_request() -> Iterator[Session]:
+        with Session(connection, join_transaction_mode="create_savepoint") as request:
+            yield request
+
+    return per_request
+
+
 @pytest.fixture
 def client(db: Session, clock: Clock) -> Iterator[TestClient]:
     """Call the API with the test database and clock.
@@ -111,7 +123,7 @@ def client(db: Session, clock: Clock) -> Iterator[TestClient]:
     Yields:
         A test client.
     """
-    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_db] = request_db(db)
     app.dependency_overrides[now] = clock
     try:
         from app.auth import login
@@ -436,15 +448,18 @@ def events(client: TestClient, sid: str) -> list[dict[str, Any]]:
     Returns:
         Each event's type, section_id and data, oldest first.
     """
-    db: Session = app.dependency_overrides[get_db]()
-    rows = db.execute(
-        text(
-            "SELECT type, section_id, data FROM session_events "
-            "WHERE session_id = :sid ORDER BY id"
-        ),
-        {"sid": sid},
-    )
-    return [{"type": r.type, "section_id": r.section_id, "data": r.data} for r in rows]
+    with closing(app.dependency_overrides[get_db]()) as sessions:
+        db: Session = next(sessions)
+        rows = db.execute(
+            text(
+                "SELECT type, section_id, data FROM session_events "
+                "WHERE session_id = :sid ORDER BY id"
+            ),
+            {"sid": sid},
+        )
+        return [
+            {"type": r.type, "section_id": r.section_id, "data": r.data} for r in rows
+        ]
 
 
 def move(client: TestClient, sid: str, section_id: str | None) -> Any:

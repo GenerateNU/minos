@@ -231,11 +231,13 @@ def test_bootstrap(db: Session, clock: Clock) -> None:
     first = issue(db, "bootstrap", EMAIL, clock())
     second = issue(db, "bootstrap", "other@example.org", clock())
     assert first != second
+    from test_sessions import request_db
+
     from app.clock import now
     from app.db import get_db
     from app.main import app
 
-    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_db] = request_db(db)
     app.dependency_overrides[now] = clock
     try:
         c = TestClient(app, headers={"Origin": "http://localhost:3000"})
