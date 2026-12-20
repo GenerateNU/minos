@@ -1,6 +1,6 @@
 # Spec 07: Accounts and auth
 
-Proposed for PR 3. [Decision 0004](../decisions/0004-google-sign-in.md) updates spec 00. Chief means Admin and Interviewer means Lead. This replaces the temporary everyone-is-admin plan in the roadmap and the anonymous access in spec 06.
+PR 3. [Decision 0004](../decisions/0004-google-sign-in.md) updates spec 00. Chief means Admin and Interviewer means Lead. This replaces the temporary everyone-is-admin plan in the roadmap and the anonymous access in spec 06.
 
 ## Join and return
 

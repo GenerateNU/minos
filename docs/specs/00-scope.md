@@ -36,7 +36,7 @@ Leaders rotate every semester, so optimize for readable, lean, easily maintained
 - **Admins** (Chiefs): templates, candidates, cycles, all scores, calibration.
 - **Leads** (TLs and PLs): run interviews.
 
-Admins invite people with an expiring, single-use link, and the person creates their account from it. Leads run interviews, see only their own sessions, and create an expiring link for each candidate. There is no outside sign-in in v1.
+Admins invite people with an expiring, single-use link, and the person creates their account from it. Leads run interviews, see only their own sessions, and create an expiring link for each candidate. Staff sign in with Google as described in [spec 07](07-accounts-and-auth.md).
 
 ## Success
 

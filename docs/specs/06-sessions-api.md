@@ -1,6 +1,6 @@
 # Spec 06: sessions API
 
-How the console, scorecard and candidate view talk to the API. Scoring rules are in [spec 02](02-scoring-and-visibility.md). Sign-in and who may call what arrive with accounts; until then the API is local only and never deployed.
+How the console, scorecard and candidate view talk to the API. Scoring rules are in [spec 02](02-scoring-and-visibility.md). Staff access and ownership follow [spec 07](07-accounts-and-auth.md).
 
 ## Data
 
@@ -39,7 +39,7 @@ Every table that holds candidate data is the session or points at it with `ON DE
 
 ## Candidate view
 
-Only the current part's id, title, type and prompt, and its materials marked `candidate` or `both`, each with its position in the part. Never the interviewer note, hints, follow-ups, criteria, red flags, scores, notes, strengths, the candidate's name or email, or interviewer-only materials. Until candidate links exist it is reached by session id, which is why this API stays local.
+Only the current part's id, title, type and prompt, and its materials marked `candidate` or `both`, each with its position in the part. Never the interviewer note, hints, follow-ups, criteria, red flags, scores, notes, strengths, the candidate's name or email, or interviewer-only materials. Until candidate links exist only authorized staff may preview it.
 
 ## Client
 

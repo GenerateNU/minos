@@ -1,6 +1,6 @@
 # Roadmap
 
-Already done: repo setup, specs, the Socratic tutor skill, the API and web app skeletons, CI, local Postgres (Docker) and migrations with Neon for the deployed database, and template validation.
+Already done: repo setup, specs, the Socratic tutor skill, the API and web app skeletons, CI, local Postgres (Docker) and migrations with Neon for the deployed database, template validation and import, scoring, the sessions API, the interviewer console and debrief scorecard.
 
 ## Milestone: MVP for Chief testing
 
@@ -12,12 +12,11 @@ In:
 - Interviewer console
 - Debrief scorecard
 - Live shared whiteboard, with candidate session links
-- Invite links, with everyone as admin for now
+- Google sign-in with invite binding and Chief and Interviewer roles
 - Deploy
 
 Deferred until after testing:
 
-- Lead role and visibility rules
 - Candidate list
 - CSV export and score distribution
 
@@ -25,21 +24,14 @@ Order: finish template validation, then a throwaway spike of the whiteboard rela
 
 ## Now
 
-- A templates table in Postgres and an import command for real templates from `templates/private/`
+- Staff accounts, Google sign-in and access rules in [spec 07](specs/07-accounts-and-auth.md)
 
 ## Next
 
-- Scoring (adding up levels), tests first
-- Score visibility rules, tests first
-- Sessions, scores and events in the API, with the generated TypeScript client
 - A throwaway spike of the live whiteboard relay, kept out of main
 
 ## Later
 
-- Interviewer console
-  - Switch fonts to Newsreader, Public Sans and IBM Plex Mono per the UI spec, and remove Geist.
-- Debrief scorecard
-- Accounts and invites
 - Admin page for uploading templates
 - Live shared whiteboard
 - Candidate list, CSV export and score distribution
