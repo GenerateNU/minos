@@ -1,7 +1,6 @@
 """Sessions, scores, lock and events, from specs 02 and 06.
 
-Local only until sign-in exists: there is no authorization yet, and the
-candidate view is reached by session id.
+Access is checked in policy before loading interview data.
 
 Error messages name ids and fields only, never what was typed, so candidate
 text never comes back in an error or reaches a log.
@@ -16,7 +15,7 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import scoring
+from app import policy, scoring
 from app.clock import now
 from app.db import get_db
 from app.tables import (
@@ -31,7 +30,7 @@ from app.tables import (
 )
 from app.template import Material, Section, Template
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(policy.session_access)])
 
 Db = Annotated[Session, Depends(get_db)]
 Now = Annotated[datetime, Depends(now)]
@@ -67,7 +66,7 @@ class NewCycle(BaseModel):
         return not_blank(value, "name")
 
 
-class NewSession(BaseModel):
+class NewSession(BaseModel, extra="forbid"):
     cycle_id: uuid.UUID
     template_id: str
     template_version: int
@@ -183,6 +182,7 @@ class InterviewSession(BaseModel):
     """The interviewer's view of a session."""
 
     id: uuid.UUID
+    can_edit: bool
     cycle_id: uuid.UUID
     template: Template
     format: str
@@ -307,7 +307,12 @@ def record(
     """
     db.add(
         EventRecord(
-            session_id=found.id, type=kind, section_id=section_id, data=data, at=at
+            actor_id=db.info["actor"].id,
+            session_id=found.id,
+            type=kind,
+            section_id=section_id,
+            data=data,
+            at=at,
         )
     )
 
@@ -371,6 +376,7 @@ def build_view(
     )
     totals = scoring.totals(template, scores, len(flags))
     return InterviewSession(
+        can_edit=found.interviewer_id == db.info["actor"].id,
         id=found.id,
         cycle_id=found.cycle_id,
         template=template,
@@ -422,7 +428,7 @@ def list_cycles(db: Db) -> list[Cycle]:
     return [Cycle(id=r.id, name=r.name) for r in rows]
 
 
-@router.post("/cycles")
+@router.post("/cycles", dependencies=[Depends(policy.chief)])
 def create_cycle(body: NewCycle, db: Db) -> Cycle:
     if db.scalar(select(CycleRecord).filter_by(name=body.name)) is not None:
         raise HTTPException(422, "A cycle with that name already exists")
@@ -465,6 +471,7 @@ def create_session(body: NewSession, db: Db, at: Now) -> InterviewSession:
     if body.format not in template.formats:
         raise HTTPException(422, f"Template has no format {body.format}")
     found = InterviewSessionRecord(
+        interviewer_id=db.info["actor"].id,
         cycle_id=body.cycle_id,
         template_id=template.id,
         template_version=template.version,
@@ -488,7 +495,7 @@ def read_session(session_id: uuid.UUID, db: Db, at: Now) -> InterviewSession:
     return build_view(db, find(db, session_id), at)
 
 
-@router.put("/sessions/{session_id}/current")
+@router.put("/sessions/{session_id}/current", dependencies=[Depends(policy.owner)])
 def set_current(
     session_id: uuid.UUID, body: CurrentPart, db: Db, at: Now
 ) -> InterviewSession:
@@ -499,7 +506,9 @@ def set_current(
     return saved(db, found, at)
 
 
-@router.put("/sessions/{session_id}/scores/{criterion_id}")
+@router.put(
+    "/sessions/{session_id}/scores/{criterion_id}", dependencies=[Depends(policy.owner)]
+)
 def set_score(
     session_id: uuid.UUID, criterion_id: str, body: ScoreIn, db: Db, at: Now
 ) -> InterviewSession:
@@ -517,7 +526,10 @@ def set_score(
     return saved(db, found, at)
 
 
-@router.put("/sessions/{session_id}/red-flags/{red_flag_id}")
+@router.put(
+    "/sessions/{session_id}/red-flags/{red_flag_id}",
+    dependencies=[Depends(policy.owner)],
+)
 def set_red_flag(
     session_id: uuid.UUID, red_flag_id: str, body: RedFlagIn, db: Db, at: Now
 ) -> InterviewSession:
@@ -539,7 +551,9 @@ def set_red_flag(
     return saved(db, found, at)
 
 
-@router.put("/sessions/{session_id}/notes/{section_id}")
+@router.put(
+    "/sessions/{session_id}/notes/{section_id}", dependencies=[Depends(policy.owner)]
+)
 def set_notes(
     session_id: uuid.UUID, section_id: str, body: Text, db: Db, at: Now
 ) -> InterviewSession:
@@ -553,7 +567,10 @@ def set_notes(
     return saved(db, found, at)
 
 
-@router.put("/sessions/{session_id}/hints/{section_id}/{index}")
+@router.put(
+    "/sessions/{session_id}/hints/{section_id}/{index}",
+    dependencies=[Depends(policy.owner)],
+)
 def set_hint_used(
     session_id: uuid.UUID, section_id: str, index: int, body: HintIn, db: Db, at: Now
 ) -> InterviewSession:
@@ -575,7 +592,7 @@ def set_hint_used(
     return saved(db, found, at)
 
 
-@router.put("/sessions/{session_id}/strengths")
+@router.put("/sessions/{session_id}/strengths", dependencies=[Depends(policy.owner)])
 def set_strengths(
     session_id: uuid.UUID, body: Text, db: Db, at: Now
 ) -> InterviewSession:
@@ -584,7 +601,7 @@ def set_strengths(
     return saved(db, found, at)
 
 
-@router.put("/sessions/{session_id}/recording")
+@router.put("/sessions/{session_id}/recording", dependencies=[Depends(policy.owner)])
 def set_recording(
     session_id: uuid.UUID, body: Recording, db: Db, at: Now
 ) -> InterviewSession:
@@ -593,7 +610,7 @@ def set_recording(
     return saved(db, found, at)
 
 
-@router.post("/sessions/{session_id}/submit")
+@router.post("/sessions/{session_id}/submit", dependencies=[Depends(policy.owner)])
 def submit(session_id: uuid.UUID, db: Db, at: Now) -> InterviewSession:
     found = editable(db, session_id)
     view = build_view(db, found, at)
@@ -608,7 +625,7 @@ def submit(session_id: uuid.UUID, db: Db, at: Now) -> InterviewSession:
     return saved(db, found, at)
 
 
-@router.post("/sessions/{session_id}/unlock")
+@router.post("/sessions/{session_id}/unlock", dependencies=[Depends(policy.chief)])
 def unlock(session_id: uuid.UUID, db: Db, at: Now) -> InterviewSession:
     found = find(db, session_id)
     if found.status != "submitted":
@@ -619,7 +636,7 @@ def unlock(session_id: uuid.UUID, db: Db, at: Now) -> InterviewSession:
     return saved(db, found, at)
 
 
-@router.put("/sessions/{session_id}/decision")
+@router.put("/sessions/{session_id}/decision", dependencies=[Depends(policy.chief)])
 def set_decision(
     session_id: uuid.UUID, body: DecisionIn, db: Db, at: Now
 ) -> InterviewSession:
