@@ -378,6 +378,209 @@ def test_a_link_image_or_file_material_with_no_url_is_rejected(kind: str) -> Non
     assert_rejected(data, "PR to review", "url")
 
 
+# Editable code, interviewer notes and starting scenes
+
+
+def axis(element_id: str) -> dict[str, Any]:
+    """Build one Excalidraw arrow, as a starting scene holds it.
+
+    Args:
+        element_id: The element id.
+
+    Returns:
+        An element with the fields Excalidraw needs, plus some it adds.
+    """
+    return {
+        "id": element_id,
+        "type": "arrow",
+        "x": 100,
+        "y": 500,
+        "points": [[0, 0], [0, -400]],
+        "locked": True,
+        "version": 1,
+        "versionNonce": 1001,
+        "isDeleted": False,
+    }
+
+
+def test_a_template_without_the_new_fields_gets_their_defaults() -> None:
+    data = valid_template()
+    section(data, "sql")["materials"] = [
+        {
+            "kind": "code",
+            "label": "Starter query",
+            "content": "SELECT 1;",
+            "audience": "candidate",
+        },
+    ]
+
+    template = Template.model_validate(data)
+
+    sql = template.sections[1]
+    assert sql.materials[0].editable is False
+    assert all(s.interviewer_note is None for s in template.sections)
+    assert all(s.starting_scene == [] for s in template.sections)
+
+
+def test_an_editable_code_material_loads() -> None:
+    data = valid_template()
+    section(data, "sql")["materials"] = [
+        {
+            "kind": "code",
+            "label": "Starter query",
+            "content": "SELECT 1;",
+            "audience": "candidate",
+            "editable": True,
+        },
+    ]
+
+    template = Template.model_validate(data)
+
+    assert template.sections[1].materials[0].editable is True
+
+
+@pytest.mark.parametrize("kind", ["link", "image", "file"])
+def test_an_editable_link_image_or_file_material_is_rejected(kind: str) -> None:
+    data = valid_template()
+    section(data, "review")["materials"] = [
+        {
+            "kind": kind,
+            "label": "PR to review",
+            "url": "https://example.com/pr/1",
+            "audience": "candidate",
+            "editable": True,
+        },
+    ]
+
+    assert_rejected(data, "PR to review", "editable")
+
+
+@pytest.mark.parametrize("value", ["yes", 1, "true"])
+def test_editable_that_is_not_true_or_false_is_rejected(value: object) -> None:
+    data = valid_template()
+    section(data, "sql")["materials"] = [
+        {
+            "kind": "code",
+            "label": "Starter query",
+            "content": "SELECT 1;",
+            "audience": "candidate",
+            "editable": value,
+        },
+    ]
+
+    assert_rejected(data, "editable")
+
+
+@pytest.mark.parametrize("section_id", ["warmup", "sql", "review"])
+def test_an_interviewer_note_loads_on_any_section_type(section_id: str) -> None:
+    data = valid_template()
+    section(data, section_id)["interviewer_note"] = "Pick two of the following."
+
+    template = Template.model_validate(data)
+
+    notes = {s.id: s.interviewer_note for s in template.sections}
+    assert notes[section_id] == "Pick two of the following."
+
+
+def test_an_interviewer_note_that_is_not_text_is_rejected() -> None:
+    data = valid_template()
+    section(data, "warmup")["interviewer_note"] = ["Pick two."]
+
+    assert_rejected(data, "interviewer_note")
+
+
+def test_a_whiteboard_starting_scene_loads_unchanged() -> None:
+    data = valid_template()
+    scene = [axis("axis-0"), axis("axis-1")]
+    section(data, "sql")["starting_scene"] = scene
+
+    template = Template.model_validate(data)
+
+    assert template.sections[1].starting_scene == scene
+
+
+def test_two_whiteboards_can_reuse_an_element_id() -> None:
+    data = valid_template()
+    section(data, "review")["type"] = "whiteboard"
+    section(data, "sql")["starting_scene"] = [axis("axis-0")]
+    section(data, "review")["starting_scene"] = [axis("axis-0")]
+
+    template = Template.model_validate(data)
+
+    assert [s.starting_scene[0]["id"] for s in template.sections[1:]] == [
+        "axis-0",
+        "axis-0",
+    ]
+
+
+@pytest.mark.parametrize("section_id", ["warmup", "review"])
+def test_a_starting_scene_outside_a_whiteboard_is_rejected(section_id: str) -> None:
+    data = valid_template()
+    section(data, section_id)["starting_scene"] = [axis("axis-0")]
+
+    assert_rejected(data, section_id, "starting_scene", "whiteboard")
+
+
+@pytest.mark.parametrize("field", ["id", "type"])
+def test_a_scene_element_missing_its_id_or_type_is_rejected(field: str) -> None:
+    data = valid_template()
+    element = axis("axis-0")
+    del element[field]
+    section(data, "sql")["starting_scene"] = [element]
+
+    assert_rejected(data, "sql", "starting_scene", field)
+
+
+def test_a_scene_element_with_an_empty_id_is_rejected() -> None:
+    data = valid_template()
+    section(data, "sql")["starting_scene"] = [axis("")]
+
+    assert_rejected(data, "sql", "starting_scene", "id")
+
+
+@pytest.mark.parametrize(("field", "value"), [("id", 7), ("type", ["arrow"])])
+def test_a_scene_element_id_or_type_that_is_not_text_is_rejected(
+    field: str, value: object
+) -> None:
+    data = valid_template()
+    element = axis("axis-0")
+    element[field] = value
+    section(data, "sql")["starting_scene"] = [element]
+
+    assert_rejected(data, "sql", "starting_scene", field)
+
+
+def test_two_scene_elements_with_the_same_id_are_rejected() -> None:
+    data = valid_template()
+    section(data, "sql")["starting_scene"] = [axis("axis-0"), axis("axis-0")]
+
+    assert_rejected(data, "sql", "starting_scene", "axis-0")
+
+
+def test_a_scene_element_that_is_not_an_object_is_rejected() -> None:
+    data = valid_template()
+    section(data, "sql")["starting_scene"] = ["arrow"]
+
+    assert_rejected(data, "starting_scene")
+
+
+@pytest.mark.parametrize("typo", ["interviewer_notes", "startingScene"])
+def test_a_typo_in_a_new_field_name_is_rejected(typo: str) -> None:
+    data = valid_template()
+    section(data, "sql")[typo] = []
+
+    assert_rejected(data, typo)
+
+
+def test_problems_in_the_new_fields_are_all_listed() -> None:
+    data = valid_template()
+    section(data, "warmup")["starting_scene"] = [axis("axis-0")]
+    section(data, "sql")["starting_scene"] = [axis("axis-1"), axis("axis-1")]
+    section(data, "review")["minutes"]["75"] = 25
+
+    assert_rejected(data, "warmup", "axis-1", "70")
+
+
 # The times add up
 
 
