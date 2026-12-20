@@ -8,8 +8,8 @@ from secrets import token_urlsafe
 from typing import Any, Literal
 
 import httpx
-from authlib.integrations.httpx_client import OAuth2Client  # type: ignore[import-untyped]
-from authlib.oauth2 import OAuth2Error  # type: ignore[import-untyped]
+from authlib.integrations.httpx_client import OAuth2Client, OAuthError  # type: ignore[import-untyped]
+from authlib.integrations.httpx_client._compat import httpx2 as token_http  # type: ignore[import-untyped]
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from joserfc import jwt
@@ -216,7 +216,15 @@ def callback(
         return failed
     try:
         sub, email = exchange(code, attempt.verifier, attempt.nonce)
-    except (OAuth2Error, httpx.HTTPError, ValueError, KeyError, JoseError):
+    # Authlib selects HTTPX2 when installed. The key lookup always uses HTTPX.
+    except (
+        OAuthError,
+        token_http.HTTPError,
+        httpx.HTTPError,
+        ValueError,
+        KeyError,
+        JoseError,
+    ):
         return failed
     serialize(db)
     user = db.scalar(select(Account).filter_by(subject=sub))
