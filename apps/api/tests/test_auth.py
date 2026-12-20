@@ -24,7 +24,7 @@ def invite(c: TestClient) -> str:
 
 def start(c: TestClient, token: str = "") -> str:
     r = c.post("/auth/google", json={"token": token})
-    q = parse_qs(urlsplit(r.json()["url"]).query)
+    q = parse_qs(urlsplit(str(r.json()["url"])).query)
     assert q["code_challenge_method"] == ["S256"]
     assert q["nonce"] and q["redirect_uri"] == [
         "http://localhost:3000/api/auth/google/callback"
@@ -118,7 +118,7 @@ def test_chief_recovery(client: TestClient, db: Session, clock: Clock) -> None:
     assert "httponly" in cookie and "samesite=lax" in cookie and "domain=" not in cookie
     assert client.get("/auth/me").json()["role"] == "Chief"
     assert client.post("/auth/redeem", json=c).status_code == 400
-    saved = client.cookies.get("minos")
+    saved = str(client.cookies.get("minos"))
     assert (
         client.post(
             "/auth/logout", headers={"origin": "https://other.example"}
@@ -134,7 +134,7 @@ def test_isolation(client: TestClient, db: Session, clock: Clock) -> None:
     cycle = new_cycle(client)
     sid = new_session(client, cycle)
     prefix = "/sessions/" + sid
-    chief = client.cookies.get("minos")
+    chief = str(client.cookies.get("minos"))
     t = invite(client)
     client.cookies.clear()
     assert client.get(prefix + "/candidate").status_code == 401
@@ -244,3 +244,18 @@ def test_bootstrap(db: Session, clock: Clock) -> None:
         assert c.get("/auth/me").json()["role"] == "Chief"
     finally:
         app.dependency_overrides.clear()
+
+
+def test_revoke_pending_and_login(client: TestClient) -> None:
+    raw = invite(client)
+    data = client.post("/auth/staff").json()
+    assert data["pending"] == [EMAIL]
+    assert raw not in str(data)
+    assert client.post("/auth/revoke", json={"email": EMAIL}).status_code == 200
+    assert not finish(client, start(client, raw))
+    chief = str(client.cookies.get("minos"))
+    assert finish(client, start(client, invite(client)))
+    uid = client.get("/auth/me").json()["id"]
+    # Return as the Chief through a fresh recovery link in a separate test.
+    assert client.post("/auth/revoke", json={"email": EMAIL}).status_code == 403
+    assert uid and chief
