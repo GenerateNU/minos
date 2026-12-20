@@ -6,14 +6,14 @@ Proposed for PR 3. [Decision 0004](../decisions/0004-google-sign-in.md) updates 
 
 1. An operator runs an API command with the first Chief's email. It prints a Chief invite once and refuses if any account exists. Reissuing before enrollment invalidates the previous bootstrap invite. Only one first Chief can be created, even under concurrent requests.
 2. A signed-in Chief can invite an Interviewer or another Chief by email, copy the link once and deliver it privately. Show the selected role before issuing. Invites expire after 48 hours. Reissuing for the same address replaces the old invite. A Chief can revoke a pending invite. Reject invites for existing accounts.
-3. Opening a link shows Continue with Google. A preview or page load consumes nothing. Preserve the invitation server side through account selection. Require a verified email matching the invite after trimming and lowercasing both addresses. Keep dots, aliases and plus tags distinct. A mismatch lets the person retry with another Google account without revealing the invited address.
+3. Opening a link shows Continue with Google. A preview or page load consumes nothing. Preserve the invitation server side through account selection. Require a verified email matching the invite ignoring case only, with no other normalization. Keep dots, aliases and plus tags distinct. A mismatch lets the person retry with another Google account without revealing the invited address.
 4. On success, check validity again and consume the invite, create the account with the invited role and issue a fresh login in one transaction. Enforce unique normalized email and unique Google subject. Never merge, rebind or change a role through an invite.
 5. Returning staff choose Sign in with Google without a link. Look up the verified Google subject. An unknown subject cannot claim an account by matching its email. A changed email on the same subject keeps the original account and role. Do not silently change the stored contact address. No open registration.
-6. Show the signed-in identity, role and Sign out. A Chief can disable an Interviewer. End all their logins and invalidate outstanding links immediately. Keep interview attribution. Role changes and Chief recovery are outside this slice.
+6. Show the signed-in identity, role and Sign out. A Chief can disable staff or demote another Chief to Interviewer. Serialize changes so the last active Chief can never be disabled or demoted, even by concurrent requests. End all their logins and invalidate outstanding links immediately. Keep interview attribution. Demotion takes effect immediately and revokes outstanding credentials.
 
 ## When Google sign-in fails
 
-A signed-in Chief verifies the person separately, selects an active Interviewer and copies a one-time sign-in link to send privately. It expires in 10 minutes. Reissuing or revoking invalidates it. Opening the page requires a separate Continue action. A successful POST consumes the link atomically and starts a normal login for that account only. No Google binding changes. It cannot enroll someone or sign in a Chief. An invalid, expired, revoked or used link shows the same request-a-new-link message.
+A signed-in Chief verifies the person separately, selects an active Interviewer and copies a one-time sign-in link to send privately. It expires in 10 minutes. Reissuing or revoking invalidates it. Opening the page requires a separate Continue action. A successful POST consumes the link atomically and starts a normal login for that account only. No Google binding changes. The web fallback cannot enroll someone or sign in a Chief. During Google outages a server operator can issue a link for an active Chief with `uv run --env-file .env python -m app.accounts recover EMAIL`. Apply the same expiry, single-use and revocation checks. Only the server CLI may issue Chief links. An invalid, expired, revoked or used link shows the same request-a-new-link message.
 
 ## Who may do what
 
@@ -25,7 +25,7 @@ One FastAPI policy module checks the active account and current role on every re
 | Read a session, including its scorecard and candidate preview | Own only | All |
 | Edit interview fields, change part, submit | Own only | Own only |
 | Unlock or record a decision | No | Any session |
-| Create a cycle, manage invites and fallback links, disable Interviewers | No | Yes |
+| Create a cycle, manage invites and fallback links, disable staff or demote Chiefs | No | Yes |
 
 Spec 02 locks and spec 06 validation still apply. Filter any session list before counting or returning results. No login gives 401 for staff data. Another interviewer's session looks missing (404), including on writes. A prohibited action on visible data gives 403. Check access before returning session details or validation clues. Health and sign-in entry points stay public.
 
