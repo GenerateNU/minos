@@ -97,6 +97,7 @@ def test_demotion_revokes_access(client: TestClient, db: Session, clock: Clock) 
         "string_verified",
         "none",
         "HS256",
+        "public_key_as_secret",
         "keys_down",
         "missing_token",
     ],
@@ -153,14 +154,15 @@ def test_google_callback(
             if outcome == "string_verified":
                 claims["email_verified"] = "true"
             encoded = jwt.encode({"alg": "RS256", "kid": "local"}, claims, key)
-            if outcome in {"none", "HS256"}:
+            if outcome in {"none", "HS256", "public_key_as_secret"}:
                 # Unsupported algorithms must fail before any key is selected.
-                header = json.dumps({"alg": outcome, "kid": "local"}).encode()
+                algorithm = "none" if outcome == "none" else "HS256"
+                header = json.dumps({"alg": algorithm, "kid": "local"}).encode()
                 payload = encoded.split(".")[1]
                 encoded = (
                     urlsafe_b64encode(header).decode().rstrip("=") + "." + payload + "."
                 )
-                if outcome == "HS256":
+                if algorithm == "HS256":
                     encoded += "AAAA"
             return httpx.Response(
                 200, json={"access_token": "local", "id_token": encoded}
@@ -168,9 +170,8 @@ def test_google_callback(
         assert str(request.url) == "https://www.googleapis.com/oauth2/v3/certs"
         if outcome == "keys_down":
             return httpx.Response(503, request=request)
-        if outcome == "HS256":
-            # Even a verifier supplied the RSA public bytes as a shared secret
-            # must reject the algorithm before it tries to check a signature.
+        if outcome == "public_key_as_secret":
+            # The key importer itself rejects public bytes as a shared secret.
             secret = urlsafe_b64encode(key.as_bytes(private=False)).decode().rstrip("=")
             candidate = {"kty": "oct", "kid": "local", "k": secret}
             return httpx.Response(200, request=request, json={"keys": [candidate]})
@@ -186,6 +187,17 @@ def test_google_callback(
     # Authlib may use HTTPX2 while the public keys use HTTPX.
     monkeypatch.setattr(OAuth2Client, "send", send)
     monkeypatch.setattr(httpx.Client, "send", send)
+    if outcome == "public_key_as_secret":
+        from joserfc.jwk import KeySet, KeySetSerialization
+
+        load = KeySet.import_key_set
+
+        def check_key(data: KeySetSerialization) -> None:
+            with pytest.raises(ValueError, match="Asymmetric public keys") as error:
+                load(data)
+            raise error.value
+
+        monkeypatch.setattr(KeySet, "import_key_set", check_key)
     if outcome in {"none", "HS256"}:
         from joserfc.errors import UnsupportedAlgorithmError
 
