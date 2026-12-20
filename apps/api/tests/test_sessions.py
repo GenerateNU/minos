@@ -114,7 +114,16 @@ def client(db: Session, clock: Clock) -> Iterator[TestClient]:
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[now] = clock
     try:
-        yield TestClient(app)
+        from app.auth import login
+        from app.tables import Account
+
+        chief = Account(email="chief@example.org", subject="chief", role="Chief")
+        db.add(chief)
+        db.flush()
+        browser = TestClient(app, headers={"Origin": "http://localhost:3000"})
+        browser.cookies.set("minos", login(db, chief, clock()))
+        db.commit()
+        yield browser
     finally:
         app.dependency_overrides.clear()
 
@@ -755,7 +764,14 @@ CANDIDATE_TABLES = {
 
 def test_every_table_but_cycles_and_templates_belongs_to_a_session() -> None:
     tables = Base.metadata.tables
-    owned = set(tables) - {"cycles", "templates", "interview_sessions"}
+    owned = set(tables) - {
+        "accounts",
+        "credentials",
+        "oauth_attempts",
+        "cycles",
+        "templates",
+        "interview_sessions",
+    }
 
     assert owned >= CANDIDATE_TABLES
     for name in owned:
@@ -786,7 +802,14 @@ def test_deleting_a_cycles_sessions_deletes_all_their_candidate_data(
         client.put(f"/sessions/{sid}/hints/shelf/0", json={"used": True})
         client.put(f"/sessions/{sid}/red-flags/unlabeled-loan", json={"raised": True})
     tables = Base.metadata.tables
-    owned = set(tables) - {"cycles", "templates", "interview_sessions"}
+    owned = set(tables) - {
+        "accounts",
+        "credentials",
+        "oauth_attempts",
+        "cycles",
+        "templates",
+        "interview_sessions",
+    }
 
     def counts(cycle: str) -> dict[str, int]:
         ids = select(InterviewSessionRecord.id).where(

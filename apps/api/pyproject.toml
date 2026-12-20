@@ -5,7 +5,9 @@ description = "Minos API"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
+    "authlib>=1.9.12",
     "fastapi>=0.165.0",
+    "httpx>=0.29.0",
     "psycopg[binary]>=3.3.9",
     "sqlalchemy>=2.1.9",
     "uvicorn>=0.54.0",
@@ -38,6 +40,7 @@ pythonpath = ["."]
 
 [dependency-groups]
 dev = [
+    "coverage>=7.18.0",
     "httpx2>=2.16.2",
     "mypy>=2.4.1",
     "pytest>=9.2.0",

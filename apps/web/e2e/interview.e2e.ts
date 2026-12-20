@@ -1,3 +1,4 @@
+import { google } from "./google";
 import { expect, test, type Page } from "@playwright/test";
 
 // One interview on the fictional seed library template, through the flow an
@@ -7,7 +8,7 @@ const shot = (page: Page, name: string) =>
   page.screenshot({ path: `e2e/screenshots/${name}.png`, fullPage: true });
 
 async function startInterview(page: Page, candidate: string) {
-  await page.goto("/");
+  await google(page, "chief@example.org");
   // The form is ready once templates have loaded; typing earlier can be lost.
   await expect(page.getByLabel("Template")).toHaveValue("demo-seed-library@1", { timeout: 30_000 });
   await page.getByLabel("Candidate name").fill(candidate);
