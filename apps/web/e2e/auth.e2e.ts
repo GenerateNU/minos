@@ -51,7 +51,7 @@ test("Chief sets the active cycle and approves a Google account without a link",
   const guest=await browser.newPage({viewport:{width:1440,height:940}});
   await google(guest,email);
   await button(page,"Remove").click();
-  await expect(page.getByRole("alert")).toHaveText("Already enrolled — use Disable instead.");
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText("Already enrolled — use Disable instead.");
   await expect(button(page,"Disable")).toBeVisible();
   await expect(button(page,"Remove")).toHaveCount(0);
   await expect(button(guest,"Staff")).toHaveCount(0);
