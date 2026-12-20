@@ -1,0 +1,848 @@
+"""Tests for sessions, scores, lock and events, from specs 02 and 06.
+
+Each test runs against the test database inside a transaction that is rolled
+back, with the API's database and clock swapped for test ones. Sessions use
+the fictional seed library template, so no real template content is used.
+"""
+
+import json
+import logging
+import os
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, delete, func, select, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.clock import now
+from app.db import Base, get_db
+from app.main import app
+from app.tables import InterviewSessionRecord, TemplateRecord
+
+SEED_PATH = Path(__file__).resolve().parents[3] / "templates" / "demo-seed-library.json"
+TEMPLATE_ID = "seed-sessions-test"
+
+# Typed as candidate data, to check it never shows up where it shouldn't.
+MARKER = "CANDIDATE-MARKER-9c1e"
+NOTE_MARKER = "INTERVIEWER-NOTE-MARKER-41d0"
+
+SECTIONS = ["orientation", "sorting", "shelf"]
+CRITERIA = {
+    "orientation": ["visitor-needs", "packet-labels"],
+    "sorting": ["inventory-count", "sorting-plan"],
+    "shelf": ["shelf-layout", "unknown-packets"],
+    None: ["demo-summary"],
+}
+ALL_CRITERIA = [c for ids in CRITERIA.values() for c in ids]
+
+
+class Clock:
+    """A clock the tests move by hand."""
+
+    def __init__(self) -> None:
+        self.time = datetime(2027, 2, 1, 14, 0, tzinfo=UTC)
+
+    def __call__(self) -> datetime:
+        return self.time
+
+    def advance(self, seconds: int) -> None:
+        """Move the clock forward.
+
+        Args:
+            seconds: How far to move it.
+        """
+        self.time += timedelta(seconds=seconds)
+
+
+def seed_template(version: int = 1) -> dict[str, Any]:
+    """Return the seed template, with an interviewer note on the shelf part.
+
+    Args:
+        version: The version to give it.
+
+    Returns:
+        The template content as stored in the templates table.
+    """
+    data: dict[str, Any] = json.loads(SEED_PATH.read_text(encoding="utf-8"))
+    data["id"] = TEMPLATE_ID
+    data["version"] = version
+    shelf = next(s for s in data["sections"] if s["id"] == "shelf")
+    shelf["interviewer_note"] = NOTE_MARKER
+    return data
+
+
+@pytest.fixture
+def db() -> Iterator[Session]:
+    """Open a session on the test database that is rolled back afterwards.
+
+    Yields:
+        A session whose commits only reach a savepoint, so nothing persists.
+    """
+    engine = create_engine(os.environ["DATABASE_URL"])
+    connection = engine.connect()
+    outer = connection.begin()
+    Base.metadata.create_all(connection)
+    session = Session(bind=connection, join_transaction_mode="create_savepoint")
+    session.add(TemplateRecord(id=TEMPLATE_ID, version=1, content=seed_template()))
+    session.flush()
+    try:
+        yield session
+    finally:
+        session.close()
+        outer.rollback()
+        connection.close()
+        engine.dispose()
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+def client(db: Session, clock: Clock) -> Iterator[TestClient]:
+    """Call the API with the test database and clock.
+
+    Yields:
+        A test client.
+    """
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[now] = clock
+    try:
+        yield TestClient(app)
+    finally:
+        app.dependency_overrides.clear()
+
+
+def new_cycle(client: TestClient, name: str = "Spring 2027") -> str:
+    response = client.post("/cycles", json={"name": name})
+    assert response.status_code == 200, response.text
+    return str(response.json()["id"])
+
+
+def new_session(client: TestClient, cycle_id: str | None = None, **changes: Any) -> str:
+    """Start a session on the seed template.
+
+    Args:
+        client: The test client.
+        cycle_id: The cycle, or a new one.
+        **changes: Fields to override in the request.
+
+    Returns:
+        The session id.
+    """
+    body = {
+        "cycle_id": cycle_id or new_cycle(client),
+        "template_id": TEMPLATE_ID,
+        "template_version": 1,
+        "format": "75",
+        "candidate_name": f"Ada {MARKER}",
+        "candidate_email": "ada@example.com",
+        **changes,
+    }
+    response = client.post("/sessions", json=body)
+    assert response.status_code == 200, response.text
+    return str(response.json()["id"])
+
+
+def score(
+    client: TestClient, sid: str, criterion: str, level: int | None, evidence: str
+) -> Any:
+    return client.put(
+        f"/sessions/{sid}/scores/{criterion}",
+        json={"level": level, "evidence": evidence},
+    )
+
+
+def fill_everything(client: TestClient, sid: str, level: int = 2) -> None:
+    """Score every criterion with evidence and write strengths.
+
+    Args:
+        client: The test client.
+        sid: The session id.
+        level: The level to give every criterion.
+    """
+    for criterion in ALL_CRITERIA:
+        assert score(client, sid, criterion, level, f"Said {MARKER}").status_code == 200
+    strengths = client.put(
+        f"/sessions/{sid}/strengths", json={"text": f"Calm {MARKER}"}
+    )
+    assert strengths.status_code == 200
+
+
+def view(client: TestClient, sid: str) -> dict[str, Any]:
+    response = client.get(f"/sessions/{sid}")
+    assert response.status_code == 200, response.text
+    result: dict[str, Any] = response.json()
+    return result
+
+
+def submitted(client: TestClient) -> str:
+    sid = new_session(client)
+    fill_everything(client, sid)
+    assert client.post(f"/sessions/{sid}/submit").status_code == 200
+    return sid
+
+
+# Score math
+
+
+def test_total_is_the_sum_of_levels_out_of_criteria_times_top_level(
+    client: TestClient,
+) -> None:
+    sid = new_session(client)
+    score(client, sid, "visitor-needs", 3, "x")
+    score(client, sid, "shelf-layout", 1, "x")
+    score(client, sid, "demo-summary", 2, "")
+
+    totals = view(client, sid)["totals"]
+
+    assert totals == {
+        "total": 6,
+        "max": 21,
+        "scored": 3,
+        "criteria": 7,
+        "needs_discussion": False,
+    }
+
+
+def test_evidence_without_a_level_adds_nothing_and_is_not_scored(
+    client: TestClient,
+) -> None:
+    sid = new_session(client)
+    assert score(client, sid, "visitor-needs", None, "Early note").status_code == 200
+
+    session = view(client, sid)
+
+    assert session["totals"]["total"] == 0
+    assert session["totals"]["scored"] == 0
+    assert session["scores"]["visitor-needs"] == {
+        "level": None,
+        "evidence": "Early note",
+    }
+
+
+def test_the_maximum_follows_the_templates_own_scale(
+    client: TestClient, db: Session
+) -> None:
+    data = seed_template(version=2)
+    data["scale"] = [{"value": v, "label": f"L{v}"} for v in range(1, 6)]
+    for c in data["criteria"]:
+        c["anchors"] = {str(v): f"Anchor {v}" for v in range(1, 6)}
+    db.add(TemplateRecord(id=TEMPLATE_ID, version=2, content=data))
+    db.flush()
+    sid = new_session(client, template_version=2)
+
+    assert score(client, sid, "visitor-needs", 5, "x").status_code == 200
+    assert view(client, sid)["totals"]["max"] == 35
+
+
+@pytest.mark.parametrize("level", [0, 4, -1])
+def test_a_level_not_on_the_scale_is_rejected(client: TestClient, level: int) -> None:
+    sid = new_session(client)
+
+    assert score(client, sid, "visitor-needs", level, "x").status_code == 422
+
+
+def test_a_criterion_not_in_the_template_is_rejected(client: TestClient) -> None:
+    sid = new_session(client)
+
+    assert score(client, sid, "made-up", 2, "x").status_code == 422
+
+
+def test_submit_is_refused_listing_what_is_missing_by_part(client: TestClient) -> None:
+    sid = new_session(client)
+    fill_everything(client, sid)
+    score(client, sid, "visitor-needs", None, "Said something")
+    score(client, sid, "shelf-layout", 2, "   ")
+    client.put(f"/sessions/{sid}/strengths", json={"text": "  "})
+
+    missing = view(client, sid)["missing"]
+    response = client.post(f"/sessions/{sid}/submit")
+
+    assert missing == [
+        {"section_id": "orientation", "items": ["visitor-needs.level"]},
+        {"section_id": "shelf", "items": ["shelf-layout.evidence"]},
+        {"section_id": None, "items": ["strengths"]},
+    ]
+    assert response.status_code == 422
+    assert view(client, sid)["status"] == "in_progress"
+
+
+def test_a_complete_session_has_nothing_missing_and_submits(client: TestClient) -> None:
+    sid = new_session(client)
+    fill_everything(client, sid)
+
+    assert view(client, sid)["missing"] == []
+    response = client.post(f"/sessions/{sid}/submit")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "submitted"
+
+
+def test_needs_discussion_follows_raised_red_flags(client: TestClient) -> None:
+    sid = new_session(client)
+    flag = f"/sessions/{sid}/red-flags/unlabeled-loan"
+
+    client.put(flag, json={"raised": True, "note": f"Took it {MARKER}"})
+    raised = view(client, sid)
+    client.put(flag, json={"raised": False})
+    lowered = view(client, sid)
+
+    assert raised["totals"]["needs_discussion"] is True
+    assert raised["red_flags"] == {"unlabeled-loan": {"note": f"Took it {MARKER}"}}
+    assert lowered["totals"]["needs_discussion"] is False
+    assert lowered["red_flags"] == {}
+
+
+def test_a_session_keeps_its_snapshot_when_a_new_version_is_imported(
+    client: TestClient, db: Session
+) -> None:
+    sid = new_session(client)
+    changed = seed_template(version=2)
+    changed["criteria"] = [c for c in changed["criteria"] if c["id"] != "demo-summary"]
+    db.add(TemplateRecord(id=TEMPLATE_ID, version=2, content=changed))
+    db.flush()
+
+    session = view(client, sid)
+
+    assert session["template"]["version"] == 1
+    assert session["totals"]["max"] == 21
+    assert score(client, sid, "demo-summary", 2, "x").status_code == 200
+
+
+# Lock and unlock
+
+
+LOCKED_WRITES = [
+    ("put", "/scores/visitor-needs", {"level": 1, "evidence": "x"}),
+    ("put", "/red-flags/unlabeled-loan", {"raised": True, "note": ""}),
+    ("put", "/notes/sorting", {"text": "x"}),
+    ("put", "/hints/sorting/0", {"used": True}),
+    ("put", "/strengths", {"text": "x"}),
+    ("put", "/recording", {"url": "https://example.com/rec"}),
+    ("put", "/current", {"section_id": "sorting"}),
+    ("post", "/submit", None),
+]
+
+
+@pytest.mark.parametrize(("method", "path", "body"), LOCKED_WRITES)
+def test_a_submitted_session_refuses_every_change(
+    client: TestClient, method: str, path: str, body: dict[str, Any] | None
+) -> None:
+    sid = submitted(client)
+    before = view(client, sid)
+
+    response = client.request(method, f"/sessions/{sid}{path}", json=body)
+
+    assert response.status_code == 409
+    assert view(client, sid) == before
+
+
+def test_unlock_reopens_clears_the_decision_and_allows_resubmit(
+    client: TestClient,
+) -> None:
+    sid = submitted(client)
+    decided = client.put(
+        f"/sessions/{sid}/decision", json={"decision": "maybe", "rationale": "Close"}
+    )
+
+    unlocked = client.post(f"/sessions/{sid}/unlock")
+    rescored = score(client, sid, "visitor-needs", 3, "Better")
+    resubmitted = client.post(f"/sessions/{sid}/submit")
+
+    assert decided.status_code == 200
+    assert unlocked.status_code == 200
+    assert unlocked.json()["status"] == "in_progress"
+    assert unlocked.json()["decision"] is None
+    assert unlocked.json()["decision_rationale"] is None
+    assert rescored.status_code == 200
+    assert resubmitted.status_code == 200
+    types = [e["type"] for e in events(client, sid)]
+    assert types.count("score_submitted") == 2
+    assert "score_unlocked" in types
+    assert "decision_recorded" in types
+
+
+def test_unlocking_a_session_that_is_not_submitted_is_refused(
+    client: TestClient,
+) -> None:
+    sid = new_session(client)
+
+    assert client.post(f"/sessions/{sid}/unlock").status_code == 409
+
+
+def test_a_decision_needs_a_submitted_session(client: TestClient) -> None:
+    sid = new_session(client)
+
+    response = client.put(
+        f"/sessions/{sid}/decision", json={"decision": "strong", "rationale": "Great"}
+    )
+
+    assert response.status_code == 409
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"decision": "strong", "rationale": "   "},
+        {"decision": "hire", "rationale": "Great"},
+    ],
+)
+def test_a_decision_needs_a_known_value_and_a_rationale(
+    client: TestClient, body: dict[str, str]
+) -> None:
+    sid = submitted(client)
+
+    assert client.put(f"/sessions/{sid}/decision", json=body).status_code == 422
+
+
+def test_a_decision_is_stored_and_recorded(client: TestClient) -> None:
+    sid = submitted(client)
+
+    response = client.put(
+        f"/sessions/{sid}/decision", json={"decision": "not_yet", "rationale": "Gaps"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["decision"] == "not_yet"
+    assert response.json()["decision_rationale"] == "Gaps"
+
+
+# Time
+
+
+def events(client: TestClient, sid: str) -> list[dict[str, Any]]:
+    """Read a session's events through the database the API uses.
+
+    Args:
+        client: The test client, whose database override is used.
+        sid: The session id.
+
+    Returns:
+        Each event's type, section_id and data, oldest first.
+    """
+    db: Session = app.dependency_overrides[get_db]()
+    rows = db.execute(
+        text(
+            "SELECT type, section_id, data FROM session_events "
+            "WHERE session_id = :sid ORDER BY id"
+        ),
+        {"sid": sid},
+    )
+    return [{"type": r.type, "section_id": r.section_id, "data": r.data} for r in rows]
+
+
+def move(client: TestClient, sid: str, section_id: str | None) -> Any:
+    return client.put(f"/sessions/{sid}/current", json={"section_id": section_id})
+
+
+def test_time_per_part_adds_up_across_visits(client: TestClient, clock: Clock) -> None:
+    sid = new_session(client)
+    clock.advance(60)
+    move(client, sid, "sorting")
+    clock.advance(30)
+    move(client, sid, "orientation")
+    clock.advance(15)
+
+    seconds = view(client, sid)["seconds"]
+
+    assert seconds == {"orientation": 75, "sorting": 30, "shelf": 0}
+
+
+def test_moving_to_the_same_part_adds_no_events(client: TestClient) -> None:
+    sid = new_session(client)
+    before = len(events(client, sid))
+
+    response = move(client, sid, "orientation")
+
+    assert response.status_code == 200
+    assert len(events(client, sid)) == before
+
+
+def test_a_refresh_does_not_change_time(client: TestClient, clock: Clock) -> None:
+    sid = new_session(client)
+    clock.advance(40)
+
+    first = view(client, sid)["seconds"]
+    second = view(client, sid)["seconds"]
+
+    assert first == second == {"orientation": 40, "sorting": 0, "shelf": 0}
+
+
+def test_wrap_up_ends_the_open_part_and_starts_none(
+    client: TestClient, clock: Clock
+) -> None:
+    sid = new_session(client)
+    clock.advance(20)
+    move(client, sid, None)
+    clock.advance(500)
+
+    session = view(client, sid)
+
+    assert session["current_section_id"] is None
+    assert session["seconds"]["orientation"] == 20
+
+
+def test_submit_ends_the_open_part(client: TestClient, clock: Clock) -> None:
+    sid = new_session(client)
+    fill_everything(client, sid)
+    clock.advance(10)
+    client.post(f"/sessions/{sid}/submit")
+    clock.advance(999)
+
+    assert view(client, sid)["seconds"]["orientation"] == 10
+    assert events(client, sid)[-2]["type"] == "part_ended"
+
+
+def test_moving_to_an_unknown_part_is_rejected(client: TestClient) -> None:
+    sid = new_session(client)
+
+    assert move(client, sid, "made-up").status_code == 422
+
+
+# Session input
+
+
+def test_an_unknown_template_or_version_is_not_found(client: TestClient) -> None:
+    cycle = new_cycle(client)
+    base = {
+        "cycle_id": cycle,
+        "format": "75",
+        "candidate_name": "Ada",
+    }
+
+    unknown_id = client.post(
+        "/sessions", json={**base, "template_id": "nope", "template_version": 1}
+    )
+    unknown_version = client.post(
+        "/sessions", json={**base, "template_id": TEMPLATE_ID, "template_version": 9}
+    )
+
+    assert unknown_id.status_code == 404
+    assert unknown_version.status_code == 404
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"format": "60"},
+        {"cycle_id": "00000000-0000-0000-0000-000000000000"},
+        {"candidate_name": "   "},
+        {"candidate_email": "ada"},
+        {"candidate_email": "@example.com"},
+        {"candidate_email": "ada@"},
+        {"candidate_email": "a@b@c"},
+    ],
+)
+def test_bad_session_input_is_rejected(
+    client: TestClient, changes: dict[str, str]
+) -> None:
+    body = {
+        "cycle_id": new_cycle(client),
+        "template_id": TEMPLATE_ID,
+        "template_version": 1,
+        "format": "75",
+        "candidate_name": "Ada",
+        **changes,
+    }
+
+    assert client.post("/sessions", json=body).status_code == 422
+
+
+def test_email_is_optional(client: TestClient) -> None:
+    sid = new_session(client, candidate_email=None)
+
+    assert view(client, sid)["candidate_email"] is None
+
+
+def test_a_session_starts_on_the_first_part(client: TestClient) -> None:
+    sid = new_session(client)
+
+    session = view(client, sid)
+
+    assert session["current_section_id"] == "orientation"
+    assert session["status"] == "in_progress"
+    assert [e["type"] for e in events(client, sid)] == ["part_started"]
+
+
+@pytest.mark.parametrize(
+    "url", ["javascript:alert(1)", "data:text/html,hi", "ftp://example.com/x", "rec"]
+)
+def test_a_recording_link_must_be_http_or_https(client: TestClient, url: str) -> None:
+    sid = new_session(client)
+
+    response = client.put(f"/sessions/{sid}/recording", json={"url": url})
+
+    assert response.status_code == 422
+
+
+def test_a_recording_link_can_be_set_and_cleared(client: TestClient) -> None:
+    sid = new_session(client)
+
+    client.put(f"/sessions/{sid}/recording", json={"url": "https://example.com/rec"})
+    set_url = view(client, sid)["recording_url"]
+    client.put(f"/sessions/{sid}/recording", json={"url": None})
+
+    assert set_url == "https://example.com/rec"
+    assert view(client, sid)["recording_url"] is None
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/red-flags/made-up",
+        "/notes/made-up",
+        "/hints/made-up/0",
+        "/hints/sorting/1",
+        "/hints/sorting/-1",
+    ],
+)
+def test_unknown_ids_are_rejected(client: TestClient, path: str) -> None:
+    sid = new_session(client)
+    body = {"raised": True, "note": "", "text": "x", "used": True}
+
+    assert client.put(f"/sessions/{sid}{path}", json=body).status_code == 422
+
+
+def test_an_unknown_session_is_not_found(client: TestClient) -> None:
+    response = client.get("/sessions/00000000-0000-0000-0000-000000000000")
+
+    assert response.status_code == 404
+
+
+def test_notes_and_hints_used_save_per_part(client: TestClient) -> None:
+    sid = new_session(client)
+
+    client.put(f"/sessions/{sid}/notes/sorting", json={"text": "Counted twice"})
+    client.put(f"/sessions/{sid}/hints/shelf/1", json={"used": True})
+    client.put(f"/sessions/{sid}/hints/shelf/0", json={"used": True})
+    client.put(f"/sessions/{sid}/hints/shelf/1", json={"used": False})
+    session = view(client, sid)
+
+    assert session["notes"] == {"sorting": "Counted twice"}
+    assert session["hints_used"] == {"shelf": [0]}
+    types = [e["type"] for e in events(client, sid)]
+    assert types.count("hint_used") == 2
+    assert types.count("hint_unused") == 1
+
+
+# Privacy
+
+
+def test_the_candidate_view_holds_only_the_prompt_and_candidate_materials(
+    client: TestClient,
+) -> None:
+    sid = new_session(client)
+    fill_everything(client, sid)
+    client.put(f"/sessions/{sid}/notes/shelf", json={"text": f"Note {MARKER}"})
+    client.put(f"/sessions/{sid}/red-flags/unlabeled-loan", json={"raised": True})
+    move(client, sid, "shelf")
+
+    response = client.get(f"/sessions/{sid}/candidate")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"section"}
+    section = body["section"]
+    assert set(section) == {"id", "title", "type", "prompt", "materials"}
+    assert section["id"] == "shelf"
+    assert [(m["audience"], m["index"]) for m in section["materials"]] == [
+        ("candidate", 0)
+    ]
+    raw = response.text
+    template = seed_template()
+    shelf = next(s for s in template["sections"] if s["id"] == "shelf")
+    interviewer_only = [m for m in shelf["materials"] if m["audience"] == "interviewer"]
+    for secret in [
+        MARKER,
+        NOTE_MARKER,
+        "ada@example.com",
+        *shelf["hints"],
+        *[m["content"] for m in interviewer_only],
+        *[c["anchors"]["1"] for c in template["criteria"]],
+        *[f["text"] for f in template["red_flags"]],
+    ]:
+        assert secret not in raw
+
+
+def test_the_candidate_view_on_wrap_up_shows_no_part(client: TestClient) -> None:
+    sid = new_session(client)
+    move(client, sid, None)
+
+    response = client.get(f"/sessions/{sid}/candidate")
+
+    assert response.status_code == 200
+    assert response.json() == {"section": None}
+
+
+def test_candidate_data_never_reaches_logs_or_error_messages(
+    client: TestClient,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    sid = new_session(client)
+    responses = [
+        client.post(
+            "/sessions",
+            json={
+                "cycle_id": new_cycle(client, "Fall"),
+                "template_id": TEMPLATE_ID,
+                "template_version": 1,
+                "format": "75",
+                "candidate_name": f"Ada {MARKER}",
+                "candidate_email": f"{MARKER}-no-at",
+            },
+        ),
+        score(client, sid, "visitor-needs", 9, f"Said {MARKER}"),
+        client.put(f"/sessions/{sid}/recording", json={"url": f"javascript:{MARKER}"}),
+        client.post(f"/sessions/{sid}/submit"),
+    ]
+    fill_everything(client, sid)
+    client.put(
+        f"/sessions/{sid}/red-flags/unlabeled-loan",
+        json={"raised": True, "note": f"Flag {MARKER}"},
+    )
+    client.put(f"/sessions/{sid}/notes/sorting", json={"text": f"Note {MARKER}"})
+    client.post(f"/sessions/{sid}/submit")
+    responses.append(score(client, sid, "visitor-needs", 2, f"Late {MARKER}"))
+
+    assert [r.status_code for r in responses] == [422, 422, 422, 422, 409]
+    for r in responses:
+        assert MARKER not in r.text
+    out = capsys.readouterr()
+    assert MARKER not in caplog.text
+    assert MARKER not in out.out + out.err
+
+
+def test_event_data_never_holds_free_text(client: TestClient, clock: Clock) -> None:
+    sid = new_session(client)
+    fill_everything(client, sid)
+    client.put(
+        f"/sessions/{sid}/red-flags/unlabeled-loan",
+        json={"raised": True, "note": f"Flag {MARKER}"},
+    )
+    client.put(f"/sessions/{sid}/hints/shelf/0", json={"used": True})
+    move(client, sid, "shelf")
+    client.post(f"/sessions/{sid}/submit")
+    client.post(f"/sessions/{sid}/unlock")
+    client.post(f"/sessions/{sid}/submit")
+    client.put(
+        f"/sessions/{sid}/decision", json={"decision": "maybe", "rationale": MARKER}
+    )
+
+    known_ids = {*SECTIONS, *ALL_CRITERIA, "unlabeled-loan"}
+    for event in events(client, sid):
+        for value in (event["data"] or {}).values():
+            assert isinstance(value, bool | int) or value in known_ids, event
+        assert MARKER not in json.dumps(event)
+
+
+CANDIDATE_TABLES = {
+    "scores",
+    "session_red_flags",
+    "section_notes",
+    "hints_used",
+    "session_events",
+}
+
+
+def test_every_table_but_cycles_and_templates_belongs_to_a_session() -> None:
+    tables = Base.metadata.tables
+    owned = set(tables) - {"cycles", "templates", "interview_sessions"}
+
+    assert owned >= CANDIDATE_TABLES
+    for name in owned:
+        fks = [
+            fk
+            for fk in tables[name].foreign_keys
+            if fk.parent.name == "session_id"
+            and fk.column.table.name == "interview_sessions"
+        ]
+        assert len(fks) == 1, f"{name} has no session_id link"
+        assert fks[0].ondelete == "CASCADE", f"{name} does not cascade"
+    (cycle_fk,) = [
+        fk
+        for fk in tables["interview_sessions"].foreign_keys
+        if fk.parent.name == "cycle_id"
+    ]
+    assert cycle_fk.ondelete == "RESTRICT"
+
+
+def test_deleting_a_cycles_sessions_deletes_all_their_candidate_data(
+    client: TestClient, db: Session
+) -> None:
+    spring, fall = new_cycle(client, "Spring"), new_cycle(client, "Fall")
+    for cycle in (spring, fall):
+        sid = new_session(client, cycle_id=cycle)
+        fill_everything(client, sid)
+        client.put(f"/sessions/{sid}/notes/sorting", json={"text": "x"})
+        client.put(f"/sessions/{sid}/hints/shelf/0", json={"used": True})
+        client.put(f"/sessions/{sid}/red-flags/unlabeled-loan", json={"raised": True})
+    tables = Base.metadata.tables
+    owned = set(tables) - {"cycles", "templates", "interview_sessions"}
+
+    def counts(cycle: str) -> dict[str, int]:
+        ids = select(InterviewSessionRecord.id).where(
+            InterviewSessionRecord.cycle_id == cycle
+        )
+        result = {
+            name: db.scalar(
+                select(func.count())
+                .select_from(tables[name])
+                .where(tables[name].c.session_id.in_(ids))
+            )
+            or 0
+            for name in owned
+        }
+        result["interview_sessions"] = (
+            db.scalar(select(func.count()).select_from(ids.subquery())) or 0
+        )
+        return result
+
+    fall_before = counts(fall)
+    db.execute(
+        delete(InterviewSessionRecord).where(InterviewSessionRecord.cycle_id == spring)
+    )
+    db.flush()
+
+    assert all(n == 0 for n in counts(spring).values())
+    assert counts(fall) == fall_before
+    assert all(n > 0 for n in fall_before.values())
+
+
+def test_a_cycle_with_sessions_cannot_be_deleted_by_mistake(
+    client: TestClient, db: Session
+) -> None:
+    cycle = new_cycle(client)
+    new_session(client, cycle_id=cycle)
+
+    with pytest.raises(IntegrityError):
+        with db.begin_nested():
+            db.execute(text("DELETE FROM cycles WHERE id = :id"), {"id": cycle})
+
+
+def test_a_cycle_name_is_unique(client: TestClient) -> None:
+    new_cycle(client, "Spring 2027")
+
+    assert client.post("/cycles", json={"name": "Spring 2027"}).status_code == 422
+
+
+def test_cycles_and_templates_are_listed(client: TestClient) -> None:
+    new_cycle(client, "Spring 2027")
+
+    cycles = client.get("/cycles").json()
+    templates = client.get("/templates").json()
+
+    assert "Spring 2027" in [c["name"] for c in cycles]
+    assert {
+        "id": TEMPLATE_ID,
+        "version": 1,
+        "name": seed_template()["name"],
+    } in templates
