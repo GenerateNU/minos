@@ -217,6 +217,28 @@ def test_a_flag_never_prints_template_content(
     assert MARKER not in caplog.text
 
 
+def test_a_flag_never_prints_an_interviewer_note_or_starting_scene(
+    session: Session,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    data = seed("leaky-scene")
+    first = data["sections"][0]
+    first["interviewer_note"] = [f"Note {MARKER}"]
+    first["starting_scene"] = [{"id": "label", "text": MARKER}]
+    write(tmp_path, "bad.json", data)
+
+    report = import_templates(tmp_path, session)
+
+    out = capsys.readouterr()
+    (flag,) = report.flagged
+    assert "interviewer_note" in flag.reason
+    assert MARKER not in flag.reason
+    assert MARKER not in out.out + out.err
+    assert MARKER not in caplog.text
+
+
 def test_a_file_that_is_not_json_is_flagged_without_its_content(
     session: Session, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
