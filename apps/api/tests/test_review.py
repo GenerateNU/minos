@@ -9,7 +9,7 @@ from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from test_auth import EMAIL, finish, invite, start
+from test_auth import EMAIL, allowlist, finish, start
 from test_sessions import (
     TEMPLATE_ID,
     Clock,
@@ -69,6 +69,7 @@ def test_chief_actions_preserve_owner(
     assert client.post(f"/sessions/{sid}/submit").status_code == 200
     client.cookies.clear()
     client.cookies.set("minos", cookie)
+    assert client.get("/sessions").json()[0]["needs_decision"]
     for method, action, body, event in [
         (
             "PUT",
@@ -89,6 +90,7 @@ def test_chief_actions_preserve_owner(
             .where(EventRecord.type == event, EventRecord.session_id == UUID(sid))
         ).one()
         assert row == (UUID(chief), UUID(owner))
+        assert not client.get("/sessions").json()[0]["needs_decision"]
 
 
 def test_all_session_routes(client: TestClient, db: Session, clock: Clock) -> None:
@@ -99,6 +101,9 @@ def test_all_session_routes(client: TestClient, db: Session, clock: Clock) -> No
         (method, path) for method, path in routes() if path.startswith("/sessions")
     }
     endpoints.remove(("POST", "/sessions"))
+    endpoints.remove(("GET", "/sessions"))
+    assert client.get("/sessions").json() == []
+    assert client.put(f"/cycles/{cycle}/active").status_code == 403
     body = {
         "cycle_id": cycle,
         "template_id": TEMPLATE_ID,
@@ -112,6 +117,16 @@ def test_all_session_routes(client: TestClient, db: Session, clock: Clock) -> No
     assert db.scalar(
         select(InterviewSessionRecord.interviewer_id).filter_by(id=UUID(own))
     ) == UUID(uid)
+    rows = client.get("/sessions").json()
+    assert [row["id"] for row in rows] == [own]
+    assert set(rows[0]) == {
+        "id",
+        "candidate_name",
+        "interviewer_email",
+        "cycle_id",
+        "status",
+        "needs_decision",
+    }
     assert endpoints
     for method, path in sorted(endpoints):
         assert "{session_id}" in path, f"Add a visibility check for {path}"
@@ -142,17 +157,14 @@ def test_untrusted_hosts(client: TestClient) -> None:
     client.headers.update(
         {"Host": "wrong.example", "X-Forwarded-Host": "elsewhere.example"}
     )
-    issued = client.post(
-        "/auth/invite", json={"email": EMAIL, "role": "Interviewer"}
-    ).json()["url"]
-    assert issued.startswith("http://localhost:3000/#invite=")
-    assert finish(client, start(client, issued.split("#invite=")[1]))
+    allowlist(client)
+    assert finish(client, start(client))
     failed = client.get("/auth/google/callback", follow_redirects=False)
     assert failed.headers["location"] == "http://localhost:3000/?signin=failed"
 
 
 def test_https_logout(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    token = invite(client)
+    allowlist(client)
     client.cookies.clear()
     site = "https://minos.example"
     monkeypatch.setenv("APP_ORIGIN", site)
@@ -160,7 +172,7 @@ def test_https_logout(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> No
         from unittest.mock import patch
         from urllib.parse import parse_qs, urlsplit
 
-        begin = browser.post("/auth/google", json={"token": token})
+        begin = browser.post("/auth/google")
         assert "secure" in begin.headers["set-cookie"].lower()
         state = parse_qs(urlsplit(str(begin.json()["url"])).query)["state"][0]
         with patch("app.auth.exchange", return_value=("other", EMAIL)):
@@ -187,13 +199,13 @@ def test_https_logout(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> No
 
 
 @pytest.mark.parametrize("active", [True, False])
-def test_existing_invite(client: TestClient, db: Session, active: bool) -> None:
+def test_existing_allowlist(client: TestClient, db: Session, active: bool) -> None:
     user = Account(email=EMAIL, subject="original", role="Interviewer", active=active)
     db.add(user)
     db.commit()
     uid = user.id
     for email in [EMAIL, EMAIL.upper(), "Jerome@Example.Org"]:
-        result = client.post("/auth/invite", json={"email": email, "role": "Chief"})
+        result = client.post("/auth/allowlist", json={"email": email, "role": "Chief"})
         assert result.status_code == 409
         db.refresh(user)
         assert (user.id, user.email, user.subject, user.role, user.active) == (
@@ -210,3 +222,20 @@ def test_schema_private_by_default(client: TestClient) -> None:
     for path in ["/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"]:
         assert client.get(path).status_code == 404, path
     assert "/sessions" in app.openapi()["paths"]
+
+
+def test_cycle_visibility(client: TestClient, db: Session, clock: Clock) -> None:
+    chief = str(client.cookies.get("minos"))
+    a, b = new_cycle(client, "First"), new_cycle(client, "Second")
+    assert [c["id"] for c in client.get("/cycles").json() if c["active"]] == [a]
+    interviewer(client, db, clock)
+    old = new_session(client, a)
+    recent = new_session(client, b)
+    assert {r["id"] for r in client.get("/sessions").json()} == {old, recent}
+    client.cookies.clear()
+    client.cookies.set("minos", chief)
+    assert [r["id"] for r in client.get("/sessions").json()] == [old]
+    assert client.put(f"/cycles/{b}/active").status_code == 200
+    assert [c["id"] for c in client.get("/cycles").json() if c["active"]] == [b]
+    assert [r["id"] for r in client.get("/sessions").json()] == [recent]
+    assert client.get(f"/sessions/{old}").status_code == 200

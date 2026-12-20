@@ -12,8 +12,8 @@ test("only one redemption succeeds and concurrent demotions preserve a Chief", a
   await google(page, "chief@example.org");
   const second = await browser.newPage();
   const email = "second@example.org";
-  const invite = await post(page, "invite", { email, role: "Chief" });
-  await google(second, email, (await invite.json()).url);
+  expect((await post(page, "allowlist", { email, role: "Chief" })).ok()).toBeTruthy();
+  await google(second, email);
   const firstId = (await (await page.request.get("/api/auth/me")).json()).id;
   const secondId = (await (await second.request.get("/api/auth/me")).json()).id;
   const outcomes = await Promise.all([

@@ -781,6 +781,7 @@ def test_every_table_but_cycles_and_templates_belongs_to_a_session() -> None:
     tables = Base.metadata.tables
     owned = set(tables) - {
         "accounts",
+        "pending_staff",
         "credentials",
         "oauth_attempts",
         "cycles",
@@ -819,6 +820,7 @@ def test_deleting_a_cycles_sessions_deletes_all_their_candidate_data(
     tables = Base.metadata.tables
     owned = set(tables) - {
         "accounts",
+        "pending_staff",
         "credentials",
         "oauth_attempts",
         "cycles",

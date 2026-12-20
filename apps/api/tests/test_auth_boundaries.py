@@ -17,7 +17,7 @@ from joserfc import jwt
 from joserfc.jwk import RSAKey
 from sqlalchemy import update
 from sqlalchemy.orm import Session
-from test_auth import EMAIL, finish, invite, start
+from test_auth import EMAIL, allowlist, finish, start
 from test_sessions import Clock, client, clock, db  # noqa: F401
 
 from app import policy
@@ -41,7 +41,7 @@ def test_disabled_while_waiting(
         )
 
     monkeypatch.setattr(policy, "serialize", disable_before_refresh)
-    response = client.post("/auth/invite", json={"email": EMAIL, "role": "Chief"})
+    response = client.post("/auth/allowlist", json={"email": EMAIL, "role": "Chief"})
     assert response.status_code == 401
     assert "url" not in response.json()
 
@@ -105,9 +105,9 @@ def test_demotion_revokes_access(client: TestClient, db: Session, clock: Clock) 
 def test_google_callback(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
-    token = invite(client)
+    allowlist(client)
     client.cookies.clear()
-    response = client.post("/auth/google", json={"token": token})
+    response = client.post("/auth/google")
     query = parse_qs(urlsplit(str(response.json()["url"])).query)
     key = RSAKey.generate_key(parameters={"kid": "local"})
     calls: list[str] = []
@@ -225,4 +225,4 @@ def test_google_callback(
     assert result.headers["location"] == "http://localhost:3000/?signin=failed"
     assert client.get("/auth/me").status_code == 401
     assert not finish(client, path)
-    assert finish(client, start(client, token))
+    assert finish(client, start(client))

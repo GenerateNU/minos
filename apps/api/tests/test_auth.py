@@ -14,16 +14,16 @@ from app.accounts import issue
 EMAIL = "jerome@example.org"
 
 
-def invite(c: TestClient) -> str:
+def allowlist(c: TestClient) -> None:
     r = c.post(
-        "/auth/invite", json={"email": "Jerome@example.org", "role": "Interviewer"}
+        "/auth/allowlist", json={"email": "Jerome@example.org", "role": "Interviewer"}
     )
     assert r.status_code == 200
-    return str(r.json()["url"]).split("#invite=")[1]
+    assert r.json() is None
 
 
-def start(c: TestClient, token: str = "") -> str:
-    r = c.post("/auth/google", json={"token": token})
+def start(c: TestClient) -> str:
+    r = c.post("/auth/google")
     q = parse_qs(urlsplit(str(r.json()["url"])).query)
     assert q["code_challenge_method"] == ["S256"]
     assert q["nonce"] and q["redirect_uri"] == [
@@ -50,42 +50,39 @@ def finish(c: TestClient, path: str, email: str = EMAIL, sub: str = "abc") -> bo
     ],
 )
 def test_binding(client: TestClient, wrong: str) -> None:
-    t = invite(client)
+    allowlist(client)
     client.cookies.clear()
-    assert not finish(client, start(client, t), wrong)
+    assert not finish(client, start(client), wrong)
     assert client.get("/cycles").status_code == 401
-    assert finish(client, start(client, t))
+    assert finish(client, start(client))
     assert client.get("/auth/me").json()["role"] == "Interviewer"
     client.cookies.clear()
-    assert not finish(client, start(client, t))
     assert not finish(client, start(client), sub="other")
     assert finish(client, start(client), "changed@example.org")
 
 
 def test_browser_state(client: TestClient, clock: Clock) -> None:
-    old = invite(client)
-    t = invite(client)
+    allowlist(client)
     client.cookies.clear()
-    assert not finish(client, start(client, old))
-    path = start(client, t)
+    path = start(client)
     assert not finish(client, path + "x")
-    path = start(client, t)
+    path = start(client)
     client.cookies.clear()
     assert not finish(client, path)
-    path = start(client, t)
+    path = start(client)
     clock.advance(601)
     assert not finish(client, path)
-    path = start(client, t)
+    path = start(client)
     assert finish(client, path)
     assert not finish(client, path)
     clock.advance(43201)
     assert client.get("/templates").status_code == 401
 
 
-def test_expired_invite(client: TestClient, clock: Clock) -> None:
-    t = invite(client)
+def test_pending_does_not_expire(client: TestClient, clock: Clock) -> None:
+    allowlist(client)
     clock.advance(172801)
-    assert not finish(client, start(client, t))
+    assert finish(client, start(client), "JEROME@example.org")
 
 
 @pytest.mark.parametrize("action", ["disable", "demote"])
@@ -135,10 +132,10 @@ def test_isolation(client: TestClient, db: Session, clock: Clock) -> None:
     sid = new_session(client, cycle)
     prefix = "/sessions/" + sid
     chief = str(client.cookies.get("minos"))
-    t = invite(client)
+    allowlist(client)
     client.cookies.clear()
     assert client.get(prefix + "/candidate").status_code == 401
-    assert finish(client, start(client, t))
+    assert finish(client, start(client))
     uid = client.get("/auth/me").json()["id"]
     for suffix in ["", "/candidate"]:
         assert client.get(prefix + suffix).status_code == 404
@@ -157,7 +154,7 @@ def test_isolation(client: TestClient, db: Session, clock: Clock) -> None:
         assert client.post(prefix + "/" + path).status_code == 404
     for path in [
         "cycles",
-        "auth/invite",
+        "auth/allowlist",
         "auth/fallback",
         "auth/disable",
         "auth/demote",
@@ -228,9 +225,8 @@ def test_claims(field: str, value: Any) -> None:
 
 
 def test_bootstrap(db: Session, clock: Clock) -> None:
-    first = issue(db, "bootstrap", EMAIL, clock())
-    second = issue(db, "bootstrap", "other@example.org", clock())
-    assert first != second
+    issue(db, "bootstrap", EMAIL, clock())
+    issue(db, "bootstrap", "other@example.org", clock())
     from test_sessions import request_db
 
     from app.clock import now
@@ -241,23 +237,69 @@ def test_bootstrap(db: Session, clock: Clock) -> None:
     app.dependency_overrides[now] = clock
     try:
         c = TestClient(app, headers={"Origin": "http://localhost:3000"})
-        assert not finish(c, start(c, first.split("#invite=")[1]))
-        assert finish(c, start(c, second.split("#invite=")[1]), "other@example.org")
+        assert not finish(c, start(c))
+        assert finish(c, start(c), "other@example.org")
         assert c.get("/auth/me").json()["role"] == "Chief"
     finally:
         app.dependency_overrides.clear()
 
 
-def test_revoke_pending_and_login(client: TestClient) -> None:
-    raw = invite(client)
-    data = client.post("/auth/staff").json()
-    assert data["pending"] == [EMAIL]
-    assert raw not in str(data)
+def test_remove_before_callback(client: TestClient) -> None:
+    allowlist(client)
+    pending = client.post("/auth/staff").json()["pending"]
+    assert pending == [{"email": EMAIL, "role": "Interviewer"}]
+    path = start(client)
     assert client.post("/auth/revoke", json={"email": EMAIL}).status_code == 200
-    assert not finish(client, start(client, raw))
-    chief = str(client.cookies.get("minos"))
-    assert finish(client, start(client, invite(client)))
-    uid = client.get("/auth/me").json()["id"]
-    # Return as the Chief through a fresh recovery link in a separate test.
+    assert not finish(client, path)
+    allowlist(client)
+    assert finish(client, start(client))
     assert client.post("/auth/revoke", json={"email": EMAIL}).status_code == 403
-    assert uid and chief
+
+
+def test_enroll_once(client: TestClient) -> None:
+    chief = str(client.cookies.get("minos"))
+    client.cookies.clear()
+    assert not finish(client, start(client))
+    client.cookies.set("minos", chief)
+    allowlist(client)
+    assert (
+        client.post(
+            "/auth/allowlist", json={"email": EMAIL, "role": "Chief"}
+        ).status_code
+        == 409
+    )
+    client.cookies.clear()
+    assert finish(client, start(client))
+    first = client.get("/auth/me").json()
+    assert first["role"] == "Interviewer"
+    client.cookies.clear()
+    client.cookies.set("minos", chief)
+    assert client.post("/auth/staff").json()["pending"] == []
+    assert (
+        client.post(
+            "/auth/allowlist", json={"email": EMAIL, "role": "Chief"}
+        ).status_code
+        == 409
+    )
+    client.cookies.clear()
+    assert not finish(client, start(client), sub="imposter")
+    assert finish(client, start(client))
+    assert client.get("/auth/me").json() == first
+
+
+def test_subject_cannot_claim_pending_role(client: TestClient, db: Session) -> None:
+    assert (
+        client.post(
+            "/auth/allowlist", json={"email": EMAIL, "role": "Chief"}
+        ).status_code
+        == 200
+    )
+    from app.tables import Account
+
+    db.add(Account(email="other@example.org", subject="known", role="Interviewer"))
+    db.commit()
+    client.cookies.clear()
+    assert finish(client, start(client), sub="known")
+    account = client.get("/auth/me").json()
+    assert account["email"] == "other@example.org"
+    assert account["role"] == "Interviewer"

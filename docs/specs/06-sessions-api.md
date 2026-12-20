@@ -33,6 +33,8 @@ Every table that holds candidate data is the session or points at it with `ON DE
 
 ## Errors
 
+The first cycle becomes active automatically. When upgrading, the newest existing cycle becomes active. Creating another cycle leaves the active cycle unchanged. Switching it never moves an interview. Chiefs see all interviews in the active cycle on home. Interviewers see their own across all cycles. A Chief can still open any interview by id.
+
 - 404 for an unknown session, template or version.
 - 422 for bad input: an unknown cycle, format, part, criterion, red flag or hint number, a level not on the scale, a blank candidate name, an email without one `@` between two non-empty parts, a recording link that is not http or https, a blank decision rationale, or a submit with something missing.
 - 409 for any change to a submitted session, a second submit, unlocking a session that is not submitted, or a decision on a session that is not submitted.

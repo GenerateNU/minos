@@ -9,11 +9,16 @@ const shot = (page: Page, name: string) =>
 
 async function startInterview(page: Page, candidate: string) {
   await google(page, "chief@example.org");
+  await page.getByRole("button", { name: "Cycles", exact: true }).click();
+  await page.getByLabel("Cycle name").fill(`E2E ${candidate}`);
+  await page.getByRole("button", { name: "Create cycle" }).click();
+  await expect(page.getByText(`E2E ${candidate}`, { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Sessions", exact: true }).click();
+  await page.getByRole("button", { name: "Start interview" }).click();
   // The form is ready once templates have loaded; typing earlier can be lost.
   await expect(page.getByLabel("Template")).toHaveValue("demo-seed-library@1", { timeout: 30_000 });
   await page.getByLabel("Candidate name").fill(candidate);
-  await page.getByLabel("Cycle", { exact: true }).selectOption({ label: "New cycle…" });
-  await page.getByLabel("New cycle name").fill(`E2E ${candidate}`);
+  await page.getByLabel("Cycle", { exact: true }).selectOption({ label: `E2E ${candidate}` });
   await page.getByLabel("Length").selectOption("75");
   await shot(page, "01-start");
   await page.getByRole("button", { name: "Start interview" }).click();
