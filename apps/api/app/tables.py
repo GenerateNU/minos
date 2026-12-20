@@ -55,6 +55,7 @@ class InterviewSessionRecord(Base):
     """One interview of one candidate, with its template snapshot."""
 
     __tablename__ = "interview_sessions"
+    interviewer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"))
     __table_args__ = (
         ForeignKeyConstraint(
             ["template_id", "template_version"],
@@ -150,6 +151,7 @@ class EventRecord(Base):
     """Something that happened in a session. Data holds ids and numbers only."""
 
     __tablename__ = "session_events"
+    actor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"))
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     session_id: Mapped[uuid.UUID] = mapped_column(
@@ -159,3 +161,33 @@ class EventRecord(Base):
     section_id: Mapped[str | None] = mapped_column(String)
     data: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Account(Base):
+    __tablename__ = "accounts"
+    __table_args__ = (CheckConstraint("role in ('Chief','Interviewer')"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    email: Mapped[str] = mapped_column(unique=True)
+    subject: Mapped[str] = mapped_column(unique=True)
+    role: Mapped[str]
+    active: Mapped[bool] = mapped_column(default=True)
+
+
+class Credential(Base):
+    __tablename__ = "credentials"
+    digest: Mapped[str] = mapped_column(primary_key=True)
+    kind: Mapped[str]
+    account_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("accounts.id"))
+    email: Mapped[str | None]
+    role: Mapped[str | None]
+    expires: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Attempt(Base):
+    __tablename__ = "oauth_attempts"
+    state: Mapped[str] = mapped_column(primary_key=True)
+    browser: Mapped[str]
+    nonce: Mapped[str]
+    verifier: Mapped[str]
+    invite: Mapped[str | None]
+    expires: Mapped[datetime] = mapped_column(DateTime(timezone=True))
