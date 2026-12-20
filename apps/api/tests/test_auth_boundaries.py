@@ -168,6 +168,12 @@ def test_google_callback(
         assert str(request.url) == "https://www.googleapis.com/oauth2/v3/certs"
         if outcome == "keys_down":
             return httpx.Response(503, request=request)
+        if outcome == "HS256":
+            # Even a verifier supplied the RSA public bytes as a shared secret
+            # must reject the algorithm before it tries to check a signature.
+            secret = urlsafe_b64encode(key.as_bytes(private=False)).decode().rstrip("=")
+            candidate = {"kty": "oct", "kid": "local", "k": secret}
+            return httpx.Response(200, request=request, json={"keys": [candidate]})
         public = (
             RSAKey.generate_key(parameters={"kid": "local"})
             if outcome == "wrong_key"
