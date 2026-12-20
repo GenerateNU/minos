@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { IBM_Plex_Mono, Newsreader, Public_Sans } from "next/font/google";
 import { Access } from "./access";
@@ -22,7 +23,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${newsreader.variable} ${publicSans.variable} ${plexMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col"><Access>{children}</Access></body>
+      <body className="min-h-full flex flex-col">
+        <Suspense>
+          <Access>{children}</Access>
+        </Suspense>
+      </body>
     </html>
   );
 }
