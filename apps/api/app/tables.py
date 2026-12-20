@@ -11,9 +11,12 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Identity,
+    Index,
     Integer,
     String,
+    false,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -38,6 +41,12 @@ class CycleRecord(Base):
     """An interview cycle, for example Spring 2027. Holds no candidate data."""
 
     __tablename__ = "cycles"
+    __table_args__ = (
+        Index(
+            "one_active_cycle", "active", unique=True, postgresql_where=text("active")
+        ),
+    )
+    active: Mapped[bool] = mapped_column(server_default=false())
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String, unique=True)
@@ -173,13 +182,18 @@ class Account(Base):
     active: Mapped[bool] = mapped_column(default=True)
 
 
+class PendingStaff(Base):
+    __tablename__ = "pending_staff"
+    __table_args__ = (CheckConstraint("role in ('Chief','Interviewer')"),)
+    email: Mapped[str] = mapped_column(primary_key=True)
+    role: Mapped[str]
+
+
 class Credential(Base):
     __tablename__ = "credentials"
     digest: Mapped[str] = mapped_column(primary_key=True)
     kind: Mapped[str]
-    account_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("accounts.id"))
-    email: Mapped[str | None]
-    role: Mapped[str | None]
+    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"))
     expires: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
@@ -189,5 +203,4 @@ class Attempt(Base):
     browser: Mapped[str]
     nonce: Mapped[str]
     verifier: Mapped[str]
-    invite: Mapped[str | None]
     expires: Mapped[datetime] = mapped_column(DateTime(timezone=True))
