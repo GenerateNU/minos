@@ -4,11 +4,14 @@ import { useEffect, useState } from "react";
 
 import { api, type Cycle, type TemplateSummary } from "@/lib/api";
 
+import { useChief } from "./access";
+
 const NEW_CYCLE = "__new";
 
 // Starts a session: candidate, cycle, template and length. Lists only the
 // latest version of each template.
 export function StartInterview() {
+  const chief = useChief();
   const [templates, setTemplates] = useState<TemplateSummary[]>([]);
   const [cycles, setCycles] = useState<Cycle[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -27,9 +30,9 @@ export function StartInterview() {
       setTemplates(latest);
       setCycles(cyc);
       if (latest[0]) setTemplateKey(`${latest[0].id}@${latest[0].version}`);
-      setCycleId(cyc.at(-1)?.id ?? NEW_CYCLE);
+      setCycleId(cyc.at(-1)?.id ?? (chief ? NEW_CYCLE : ""));
     }, (e: Error) => setError(e.message));
-  }, []);
+  }, [chief]);
 
   useEffect(() => {
     if (!templateKey) return;
@@ -84,7 +87,8 @@ export function StartInterview() {
               {c.name}
             </option>
           ))}
-          <option value={NEW_CYCLE}>New cycle…</option>
+          {chief && <option value={NEW_CYCLE}>New cycle…</option>}
+          {!chief && !cycles.length && <option value="">Ask a Chief to create a cycle</option>}
         </select>
       </label>
       {cycleId === NEW_CYCLE && (
@@ -124,7 +128,7 @@ export function StartInterview() {
       {error && <p className="text-clay">{error}</p>}
       <button
         type="submit"
-        disabled={busy || !templateKey || !format}
+        disabled={busy || !cycleId || !templateKey || !format}
         className="min-h-11 bg-clay px-5 font-plex text-sm text-paper disabled:opacity-40"
       >
         Start interview

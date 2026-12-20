@@ -3,6 +3,7 @@
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { useChief } from "@/app/access";
 import { Inline } from "@/components/inline";
 import { api, clock, roman, type InterviewSession } from "@/lib/api";
 
@@ -13,6 +14,7 @@ const DECISIONS = [
 ] as const;
 
 export function ScorecardView() {
+  const chief = useChief();
   const { id } = useParams<{ id: string }>();
   const [session, setSession] = useState<InterviewSession | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -151,14 +153,14 @@ export function ScorecardView() {
         </section>
       )}
 
-      {session.status === "submitted" && (
+      {chief && session.status === "submitted" && (
         <ChiefDecision session={session} onChange={setSession} onError={setError} />
       )}
     </main>
   );
 }
 
-// The Chief's decision and unlock. Anyone can use them until sign-in exists.
+// The Chief's decision and unlock.
 function ChiefDecision({
   session,
   onChange,

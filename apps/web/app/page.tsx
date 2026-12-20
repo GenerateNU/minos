@@ -1,5 +1,8 @@
 import { StartInterview } from "./start-interview";
 
+// The account check decides whether this page can render.
+export const instant = false;
+
 export default function Home() {
   return (
     <main className="mx-auto w-full max-w-2xl px-6 py-16">
