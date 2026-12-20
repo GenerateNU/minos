@@ -11,7 +11,7 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
-      // Invite and sign-in links render on the home page.
+      // Google sign-in and one-time recovery links render on the home page.
       { source: "/", headers: [{ key: "Cache-Control", value: "no-store" }] },
     ];
   },

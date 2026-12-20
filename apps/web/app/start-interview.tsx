@@ -4,35 +4,26 @@ import { useEffect, useState } from "react";
 
 import { api, type Cycle, type TemplateSummary } from "@/lib/api";
 
-import { useChief } from "./access";
-
-const NEW_CYCLE = "__new";
-
 // Starts a session: candidate, cycle, template and length. Lists only the
 // latest version of each template.
-export function StartInterview() {
-  const chief = useChief();
+export function StartInterview({cycles}: {cycles: Cycle[]}) {
   const [templates, setTemplates] = useState<TemplateSummary[]>([]);
-  const [cycles, setCycles] = useState<Cycle[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [cycleId, setCycleId] = useState("");
-  const [newCycle, setNewCycle] = useState("");
+  const [cycleId, setCycleId] = useState(cycles.find(c => c.active)?.id ?? "");
   const [templateKey, setTemplateKey] = useState("");
   const [formats, setFormats] = useState<string[]>([]);
   const [format, setFormat] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    Promise.all([api.templates(), api.cycles()]).then(([all, cyc]) => {
+    api.templates().then((all) => {
       const latest = all.filter((t) => !all.some((o) => o.id === t.id && o.version > t.version));
       setTemplates(latest);
-      setCycles(cyc);
       if (latest[0]) setTemplateKey(`${latest[0].id}@${latest[0].version}`);
-      setCycleId(cyc.at(-1)?.id ?? (chief ? NEW_CYCLE : ""));
     }, (e: Error) => setError(e.message));
-  }, [chief]);
+  }, []);
 
   useEffect(() => {
     if (!templateKey) return;
@@ -49,10 +40,9 @@ export function StartInterview() {
     setBusy(true);
     setError(null);
     try {
-      const cycle = cycleId === NEW_CYCLE ? (await api.createCycle(newCycle)).id : cycleId;
       const [template_id, version] = templateKey.split("@");
       const session = await api.createSession({
-        cycle_id: cycle,
+        cycle_id: cycleId,
         template_id,
         template_version: Number(version),
         format,
@@ -87,22 +77,8 @@ export function StartInterview() {
               {c.name}
             </option>
           ))}
-          {chief && <option value={NEW_CYCLE}>New cycle…</option>}
-          {!chief && !cycles.length && <option value="">Ask a Chief to create a cycle</option>}
         </select>
       </label>
-      {cycleId === NEW_CYCLE && (
-        <label className="block">
-          <span className="font-plex text-xs uppercase tracking-widest">New cycle name</span>
-          <input
-            required
-            value={newCycle}
-            onChange={(e) => setNewCycle(e.target.value)}
-            placeholder="Spring 2027"
-            className={field}
-          />
-        </label>
-      )}
       <div className="grid grid-cols-[1fr_10rem] gap-4">
         <label className="block">
           <span className="font-plex text-xs uppercase tracking-widest">Template</span>

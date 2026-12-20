@@ -1,0 +1,90 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { components } from "@/lib/api-types";
+import { post } from "./access";
+
+type Staff = components["schemas"]["Staff"];
+type Person = components["schemas"]["Person"];
+type Link = components["schemas"]["Link"];
+const action = "min-h-11 text-sm underline underline-offset-4";
+const field = "min-h-12 border border-rule bg-transparent px-4";
+const label = "block mb-2 font-plex text-xs uppercase tracking-widest";
+
+export function StaffPanel({ user }: { user: Person }) {
+  const [staff, setStaff] = useState<Staff>();
+  const [link, setLink] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    post<Staff>("staff").then(
+      data => { if (live) setStaff(data); },
+      () => { if (live) setNotice("Could not load staff."); },
+    );
+    return () => { live = false; };
+  }, []);
+
+  async function perform(path: string, body: object, form?: HTMLFormElement) {
+    setBusy(true);
+    setLink("");
+    setNotice("");
+    try {
+      const result = await post<Link | null>(path, body);
+      if (result) setLink(result.url);
+      form?.reset();
+      setStaff(await post<Staff>("staff"));
+    } catch (error) {
+      setNotice((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <fieldset disabled={busy || !staff}>
+    <h3 className="font-serif text-3xl">Email allowlist</h3>
+    <p className="mt-2">Staff can sign in with their approved Google account as soon as you add them.</p>
+    <form className="my-6 flex flex-wrap items-end gap-4" onSubmit={event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const data = new FormData(form);
+      void perform("allowlist", {email: data.get("email"), role: data.get("role")}, form);
+    }}>
+      <label className="grow">
+        <span className={label}>Google email</span>
+        <input type="email" name="email" className={field + " w-full"} required />
+      </label>
+      <label>
+        <span className={label}>Role</span>
+        <select name="role" className={field}><option>Interviewer</option><option>Chief</option></select>
+      </label>
+      <button className="min-h-12 bg-clay px-5 text-paper">Add to allowlist</button>
+    </form>
+    {notice && <p role="alert" className="text-clay">{notice}</p>}
+    {staff?.pending.map(({email, role}) =>
+      <div key={email} className="flex flex-wrap items-center gap-4 border-t border-rule py-2">
+        <span className="mr-auto">{email}</span>
+        <span>{role} &middot; Pending</span>
+        <button className={action} onClick={() => perform("revoke", {email})}>Remove</button>
+      </div>
+    )}
+    <h3 className="mt-12 mb-4 font-serif text-3xl">Active accounts</h3>
+    {link && <label className="mb-6 block">
+      Share privately after verifying the recipient. This link works once for 10 minutes.
+      <input aria-label="Private link" readOnly value={link} onFocus={e => e.target.select()} className={field + " mt-2 w-full"} />
+    </label>}
+    {staff?.people.map(({email, id, role}) =>
+      <div key={id} className="flex flex-wrap items-center gap-x-5 border-t border-rule py-3">
+        <span className="mr-auto">{email} &middot; {role}</span>
+        {id !== user.id && <>
+          {role === "Interviewer" ? <>
+            <button aria-label={"Sign-in link for " + email} className={action} onClick={() => perform("fallback", {id})}>Sign-in link</button>
+            <button className={action} onClick={() => perform("revoke", {email})}>Revoke link</button>
+          </> : <button className={action} onClick={() => confirm("Demote " + email + " to Interviewer?") && perform("demote", {id})}>Demote</button>}
+          <button className={action + " text-clay"} onClick={() => confirm("Disable " + email + "?") && perform("disable", {id})}>Disable</button>
+        </>}
+      </div>
+    )}
+  </fieldset>;
+}
