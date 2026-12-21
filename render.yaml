@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: minos-generate
+    runtime: docker
+    plan: free
+    branch: main
+    autoDeployTrigger: checksPass
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: MINOS_ENV
+        value: production
+      - key: APP_ORIGIN
+        value: https://minos-generate.onrender.com
+      - key: DATABASE_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
