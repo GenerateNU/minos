@@ -178,3 +178,24 @@ the normal controls cannot send.
   Invalid credentials must not lock a session. SQL parameter values stay hidden.
 - [ ] Run `uv run pytest tests/test_board.py -k integers_are_bounded`. Confirm
   all five oversized integer cases fail validation without changing the scene.
+
+## Chief testing deployment
+
+- [ ] Run Docker Desktop on Linux containers. From the repo root build with
+  `docker build -t minos:smoke .`. Install the web dependencies and Playwright
+  Chromium. With Node 24, Python 3.12 and OpenSSL on PATH, run
+  `python ops/smoke.py`. Ports 3101 and 3443 must be free. Check idle, two
+  rooms and post-restart memory. Stop above 400 MiB peak. Inspect the two
+  image screenshots under `apps/web/e2e/screenshots/`.
+- [ ] Follow the [deployment guide](ops/deploy.md). Open the public health
+  URL and home. Verify API docs return 404. Sign in as the approved Chief.
+  In browser storage check Secure, HttpOnly and SameSite=Lax without copying
+  cookie values. Verify the active cycle and version 5 template selector.
+- [ ] Before interview week rehearse with synthetic data. Open two interviews
+  in separate windows and their candidate links in separate private contexts.
+  Type different text and draw in each. Confirm each interviewer sees only
+  their own edits. With approval and no other users, restart the service.
+  Confirm reconnect without refresh, both saved drawings and text, then
+  exchange another edit. Never record private prompts or links.
+- [ ] Confirm automatic deploys and Blueprint sync are off before interviews.
+  After the week verify CI passes before restoring both.
