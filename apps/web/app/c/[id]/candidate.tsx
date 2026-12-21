@@ -9,6 +9,12 @@ import { CodeView } from "@/components/code-view";
 import { Inline } from "@/components/inline";
 import { api, type CandidateView } from "@/lib/api";
 
+declare global {
+  interface Window {
+    takeCandidateToken?: () => string;
+  }
+}
+
 // Follows the interviewer's current part by polling. The API sends only the
 // prompt and candidate materials: no rubric, hints, follow-ups or minutes.
 export function CandidateScreen({ preview = false }: { preview?: boolean }) {
@@ -19,11 +25,10 @@ export function CandidateScreen({ preview = false }: { preview?: boolean }) {
   useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
-    let token = location.hash.slice(1);
+    let token = "";
 
     async function load() {
       try {
-        if (token) history.replaceState(history.state, "", location.pathname);
         let data: CandidateView;
         if (preview) data = await api.candidate(id);
         else {
@@ -49,7 +54,11 @@ export function CandidateScreen({ preview = false }: { preview?: boolean }) {
       }
       if (active) timer = setTimeout(load, 1000);
     }
-    queueMicrotask(() => { if (active) void load(); });
+    queueMicrotask(() => {
+      if (!active) return;
+      token = window.takeCandidateToken?.() ?? "";
+      void load();
+    });
     return () => { active = false; clearTimeout(timer); };
   }, [id, preview]);
 

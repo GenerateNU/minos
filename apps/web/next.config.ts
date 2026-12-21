@@ -1,4 +1,11 @@
+import { cpSync } from "node:fs";
 import type { NextConfig } from "next";
+
+// Next serves these from the same origin in dev and production.
+cpSync("node_modules/@excalidraw/excalidraw/dist/prod/fonts", "public/excalidraw/fonts", {
+  recursive: true,
+  force: false,
+});
 
 const nextConfig: NextConfig = {
   // Agent instructions live in the root AGENTS.md, not a generated one here.
@@ -12,7 +19,10 @@ const nextConfig: NextConfig = {
     return [
       { source: "/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
       // Google sign-in and one-time recovery links render on the home page.
-      { source: "/c/:path*", headers: [{ key: "Cache-Control", value: "no-store" }] },
+      { source: "/c/:path*", headers: [
+        { key: "Cache-Control", value: "no-store" },
+        { key: "Content-Security-Policy", value: "font-src 'self' data:; img-src 'self' blob: data:; connect-src 'self'" },
+      ] },
       { source: "/", headers: [{ key: "Cache-Control", value: "no-store" }] },
     ];
   },
@@ -26,6 +36,10 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   turbopack: {
     rules: {
+      "**/@excalidraw/excalidraw/dist/**/*.js": {
+        condition: { content: /ASSETS_FALLBACK_URL/ },
+        loaders: ["./local-fonts.cjs"],
+      },
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],
         as: "*.css",
