@@ -18,6 +18,10 @@ router = APIRouter()
 Content = list[board.Element] | str
 
 
+class FrozenRoom(Exception):
+    """The viewer still has read access, but editing has ended."""
+
+
 def initial(part: Section, index: int) -> Content:
     if index == -1 and part.type == "whiteboard":
         return board.starting_scene(part.starting_scene)
@@ -80,7 +84,7 @@ async def live(
                 db.add(room)
             if raw is not None:
                 if not edit:
-                    raise HTTPException(403, "Read only")
+                    raise FrozenRoom
                 content = update(raw, room.content, guest, section, index)
                 encoded = json.dumps(content, ensure_ascii=False).encode()
                 if b"\\u0000" in encoded:
@@ -98,6 +102,11 @@ async def live(
         while True:
             try:
                 value, edit = await run_in_threadpool(sync, raw)
+            except FrozenRoom:
+                await ws.send_json({"error": "Read only. Last save restored."})
+                previous = None
+                raw = None
+                continue
             except (ValueError, RecursionError):
                 await ws.send_json(
                     {"error": "Invalid or oversized edit. Last save restored."}

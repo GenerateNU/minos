@@ -313,6 +313,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sessions/{session_id}/work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Saved Work */
+        get: operations["saved_work_sessions__session_id__work_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/me": {
         parameters: {
             query?: never;
@@ -896,6 +913,17 @@ export interface components {
         RedFlagOut: {
             /** Note */
             note: string;
+        };
+        /** SavedRoom */
+        SavedRoom: {
+            /** Section Id */
+            section_id: string;
+            /** Material Index */
+            material_index: number;
+            /** Content */
+            content: string | {
+                [key: string]: unknown;
+            }[];
         };
         /** ScoreIn */
         ScoreIn: {
@@ -1713,6 +1741,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    saved_work_sessions__session_id__work_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedRoom"][];
                 };
             };
             /** @description Validation Error */

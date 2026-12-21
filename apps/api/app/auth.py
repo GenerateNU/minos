@@ -321,6 +321,7 @@ def change(db: Session, body: Target, disable: bool) -> None:
     else:
         user.role = "Interviewer"
     db.execute(delete(Credential).filter_by(account_id=user.id))
+    policy.invalidate_owned_links(db, user.id)
     db.commit()
 
 

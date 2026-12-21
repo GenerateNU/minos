@@ -4,17 +4,22 @@ import os
 import uuid
 from datetime import datetime, timedelta
 from hashlib import sha256
-from secrets import compare_digest
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
-from sqlalchemy import ColumnElement, select, text
+from sqlalchemy import ColumnElement, delete, select, text
 from sqlalchemy.orm import Session
 from starlette.requests import HTTPConnection
 
 from app.clock import now
 from app.db import get_db
-from app.tables import Account, Credential, EventRecord, InterviewSessionRecord
+from app.tables import (
+    Account,
+    CandidateGrant,
+    Credential,
+    EventRecord,
+    InterviewSessionRecord,
+)
 
 Db = Annotated[Session, Depends(get_db)]
 Now = Annotated[datetime, Depends(now)]
@@ -121,26 +126,59 @@ def owner(db: Db, user: User) -> None:
         raise HTTPException(403, "Only the interviewer can edit")
 
 
+def clear_link(db: Session, item: InterviewSessionRecord) -> None:
+    item.candidate_link_digest = item.candidate_link_expires = None
+    db.execute(delete(CandidateGrant).where(CandidateGrant.session_id == item.id))
+
+
+def invalidate_owned_links(db: Session, account_id: uuid.UUID) -> None:
+    rows = (
+        select(InterviewSessionRecord)
+        .where(
+            InterviewSessionRecord.interviewer_id == account_id,
+            InterviewSessionRecord.candidate_link_digest.is_not(None),
+        )
+        .with_for_update()
+    )
+    for item in db.scalars(rows):
+        clear_link(db, item)
+
+
 def candidate_access(
     db: Session, sid: uuid.UUID, at: datetime, value: str, *, redeem: bool = False
 ) -> InterviewSessionRecord:
-    item = db.get(
-        InterviewSessionRecord, sid, with_for_update=True, populate_existing=True
-    )
-    if item is not None:
-        expected = (
-            item.candidate_link_digest if redeem else item.candidate_cookie_digest
-        )
-        if (
-            expected
-            and compare_digest(expected, digest(value))
-            and (
-                item.submitted_at is None
-                or at < item.submitted_at + timedelta(minutes=5)
+    denied = HTTPException(401, "Ask the interviewer for a new link.")
+    if not value:
+        raise denied
+    session = InterviewSessionRecord
+    credential = digest(value)
+    if redeem:
+        valid = session.candidate_link_digest == credential
+    else:
+        valid = (
+            select(CandidateGrant)
+            .where(
+                CandidateGrant.session_id == sid,
+                CandidateGrant.digest == credential,
+                CandidateGrant.expires > at,
             )
-        ):
-            return item
-    raise HTTPException(401, "Ask the interviewer for a new link.")
+            .exists()
+        )
+    check = select(session.id).where(
+        session.id == sid,
+        valid,
+        session.candidate_link_expires > at,
+        session.submitted_at.is_(None)
+        | (session.submitted_at > at - timedelta(minutes=5)),
+    )
+    # Invalid credentials must never wait for or acquire an interview lock.
+    if db.scalar(check) is None:
+        raise denied
+    item = db.get(session, sid, with_for_update=True, populate_existing=True)
+    # Replacement or revocation may have committed while we waited.
+    if item is None or db.scalar(check) is None:
+        raise denied
+    return item
 
 
 def shared_part(db: Session, item: InterviewSessionRecord) -> str | None:

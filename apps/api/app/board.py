@@ -31,14 +31,14 @@ class Bound(Strict):
 
 
 class Roundness(Strict):
-    type: int
+    type: int = Field(ge=0, le=2**31 - 1)
     value: Number | None = None
 
 
 class Segment(Strict):
     start: Point
     end: Point
-    index: int
+    index: int = Field(ge=0, le=2**31 - 1)
 
 
 class Drawing(Strict):
@@ -54,7 +54,7 @@ class Drawing(Strict):
     width: Number
     height: Number
     angle: Number = 0
-    seed: int = 0
+    seed: int = Field(default=0, ge=-(2**31), le=2**32 - 1)
     index: Annotated[str, Field(pattern="^[a-zA-Z0-9]+$", max_length=256)] | None = None
     strokeColor: Color = "black"
     backgroundColor: Color = "transparent"
@@ -67,13 +67,13 @@ class Drawing(Strict):
     groupIds: list[Identifier] = []
     frameId: Identifier | None = None
     boundElements: list[Bound] | None = None
-    updated: int = 0
+    updated: int = Field(default=0, ge=0, le=2**53 - 1)
     link: None = None
     locked: bool = False
     text: str = ""
     originalText: str = ""
     fontSize: float = Field(default=20, gt=0, le=10000)
-    fontFamily: int = 1
+    fontFamily: int = Field(default=1, ge=1, le=2**31 - 1)
     textAlign: Literal["left", "right", "center"] = "left"
     verticalAlign: Literal["top", "middle", "bottom"] = "top"
     containerId: Identifier | None = None

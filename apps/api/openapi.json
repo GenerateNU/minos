@@ -912,6 +912,50 @@
         }
       }
     },
+    "/sessions/{session_id}/work": {
+      "get": {
+        "summary": "Saved Work",
+        "operationId": "saved_work_sessions__session_id__work_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SavedRoom"
+                  },
+                  "title": "Response Saved Work Sessions  Session Id  Work Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/me": {
       "get": {
         "summary": "Me",
@@ -2217,6 +2261,40 @@
           "note"
         ],
         "title": "RedFlagOut"
+      },
+      "SavedRoom": {
+        "properties": {
+          "section_id": {
+            "type": "string",
+            "title": "Section Id"
+          },
+          "material_index": {
+            "type": "integer",
+            "title": "Material Index"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Content"
+          }
+        },
+        "type": "object",
+        "required": [
+          "section_id",
+          "material_index",
+          "content"
+        ],
+        "title": "SavedRoom"
       },
       "ScoreIn": {
         "properties": {

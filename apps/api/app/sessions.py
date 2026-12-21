@@ -8,7 +8,7 @@ text never comes back in an error or reaches a log.
 
 import secrets
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -21,6 +21,7 @@ from app.clock import now
 from app.db import get_db
 from app.tables import (
     Account,
+    CandidateGrant,
     CycleRecord,
     EventRecord,
     HintUsedRecord,
@@ -693,7 +694,7 @@ def unlock(session_id: uuid.UUID, db: Db, at: Now) -> InterviewSession:
     if found.status != "submitted":
         raise HTTPException(409, "Only a submitted session can be unlocked")
     record(db, found, "score_unlocked", at, cleared_decision=found.decision is not None)
-    found.candidate_link_digest = found.candidate_cookie_digest = None
+    policy.clear_link(db, found)
     found.status, found.submitted_at = "in_progress", None
     found.decision = found.decision_rationale = found.decided_at = None
     return saved(db, found, at)
@@ -746,11 +747,15 @@ def locked_session(db: Session, session_id: uuid.UUID) -> InterviewSessionRecord
 @router.post(
     "/sessions/{session_id}/candidate-link", dependencies=[Depends(policy.owner)]
 )
-def issue_link(session_id: uuid.UUID, db: Db) -> auth.Link:
+def issue_link(session_id: uuid.UUID, request: Request, db: Db, at: Now) -> auth.Link:
+    # Serialize with staff changes and recheck the login after waiting.
+    policy.serialize(db)
+    policy.current(request, db, at)
     item = editable(db, session_id)
+    policy.clear_link(db, item)
     token = secrets.token_urlsafe(32)
     item.candidate_link_digest = policy.digest(token)
-    item.candidate_cookie_digest = None
+    item.candidate_link_expires = at + timedelta(hours=24)
     db.commit()
     return auth.Link(url=f"{policy.origin()}/c/{session_id}#{token}")
 
@@ -759,7 +764,7 @@ def issue_link(session_id: uuid.UUID, db: Db) -> auth.Link:
 def revoke_link(session_id: uuid.UUID, db: Db) -> None:
     # session_access already restricts this to the owner and Chiefs.
     item = locked_session(db, session_id)
-    item.candidate_link_digest = item.candidate_cookie_digest = None
+    policy.clear_link(db, item)
     db.commit()
 
 
@@ -774,10 +779,15 @@ class CandidateToken(BaseModel):
 def redeem_link(
     session_id: uuid.UUID, body: CandidateToken, db: Db, at: Now, response: Response
 ) -> CandidateView:
-    item = policy.candidate_access(db, session_id, at, body.token, redeem=True)
-    # Every tab derives the same grant. A new link invalidates all of them.
-    grant = policy.digest("candidate:" + body.token)
-    item.candidate_cookie_digest = policy.digest(grant)
+    policy.candidate_access(db, session_id, at, body.token, redeem=True)
+    grant = secrets.token_urlsafe(32)
+    db.add(
+        CandidateGrant(
+            session_id=session_id,
+            digest=policy.digest(grant),
+            expires=at + timedelta(hours=12),
+        )
+    )
     view = candidate_view(session_id, db)
     db.commit()
     auth.cookie(response, f"candidate_{session_id}", grant, 43200)
@@ -792,3 +802,15 @@ def read_candidate(
         db, session_id, at, request.cookies.get(f"candidate_{session_id}", "")
     )
     return candidate_view(session_id, db)
+
+
+class SavedRoom(BaseModel):
+    section_id: str
+    material_index: int
+    content: str | list[board.Element]
+
+
+@router.get("/sessions/{session_id}/work")
+def saved_work(session_id: uuid.UUID, db: Db) -> list[SavedRoom]:
+    rooms = db.scalars(select(LiveRoom).where(LiveRoom.session_id == session_id))
+    return [SavedRoom.model_validate(room, from_attributes=True) for room in rooms]

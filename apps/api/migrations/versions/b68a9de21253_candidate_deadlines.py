@@ -12,7 +12,8 @@ depends_on = None
 def upgrade() -> None:
     """Invalidate old credentials whose issue time is unknown."""
     op.execute(
-        "UPDATE interview_sessions SET candidate_link_digest = NULL WHERE candidate_link_digest IS NOT NULL"
+        "UPDATE interview_sessions SET candidate_link_digest = NULL "
+        "WHERE candidate_link_digest IS NOT NULL"
     )
     op.drop_column("interview_sessions", "candidate_cookie_digest")
     op.add_column(
@@ -35,7 +36,8 @@ def upgrade() -> None:
 def downgrade() -> None:
     """Keep interviews and saved work without reviving expired links."""
     op.execute(
-        "UPDATE interview_sessions SET candidate_link_digest = NULL WHERE candidate_link_digest IS NOT NULL"
+        "UPDATE interview_sessions SET candidate_link_digest = NULL "
+        "WHERE candidate_link_digest IS NOT NULL"
     )
     op.drop_table("candidate_grants")
     op.drop_column("interview_sessions", "candidate_link_expires")
