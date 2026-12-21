@@ -8,7 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from app import auth, policy
+from app import auth, live, policy
 from app.sessions import guest
 from app.sessions import router as sessions_router
 
@@ -21,6 +21,7 @@ app = FastAPI(
 app.include_router(sessions_router)
 app.include_router(auth.router)
 app.include_router(guest)
+app.include_router(live.router)
 
 
 class HideCallback(logging.Filter):

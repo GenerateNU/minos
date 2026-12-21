@@ -14,7 +14,7 @@ from starlette.requests import HTTPConnection
 
 from app.clock import now
 from app.db import get_db
-from app.tables import Account, Credential, InterviewSessionRecord
+from app.tables import Account, Credential, EventRecord, InterviewSessionRecord
 
 Db = Annotated[Session, Depends(get_db)]
 Now = Annotated[datetime, Depends(now)]
@@ -141,3 +141,46 @@ def candidate_access(
         ):
             return item
     raise HTTPException(401, "Ask the interviewer for a new link.")
+
+
+def shared_part(db: Session, item: InterviewSessionRecord) -> str | None:
+    if item.status == "submitted":
+        return db.scalar(
+            select(EventRecord.section_id)
+            .where(
+                EventRecord.session_id == item.id, EventRecord.type == "score_submitted"
+            )
+            .order_by(EventRecord.id.desc())
+            .limit(1)
+        )
+    return item.current_section_id
+
+
+def live_access(
+    connection: HTTPConnection,
+    db: Session,
+    at: datetime,
+    sid: uuid.UUID,
+    part: str,
+    guest: bool,
+) -> tuple[InterviewSessionRecord, bool]:
+    if guest:
+        item = candidate_access(
+            db, sid, at, connection.cookies.get(f"candidate_{sid}", "")
+        )
+        if shared_part(db, item) != part:
+            raise HTTPException(403, "Part changed")
+        return item, item.status == "in_progress"
+    actor = current(connection, db, at)
+    staff_item = db.get(
+        InterviewSessionRecord, sid, with_for_update=True, populate_existing=True
+    )
+    if not staff_item or (
+        actor.id != staff_item.interviewer_id and actor.role != "Chief"
+    ):
+        raise HTTPException(404, "No such session")
+    return staff_item, (
+        staff_item.interviewer_id == actor.id
+        and staff_item.status == "in_progress"
+        and staff_item.current_section_id == part
+    )

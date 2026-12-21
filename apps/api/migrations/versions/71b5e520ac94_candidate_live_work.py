@@ -13,7 +13,9 @@ depends_on = None
 def upgrade() -> None:
     """Leave existing interviews without links or saved rooms."""
     op.add_column("interview_sessions", sa.Column("candidate_link_digest", sa.String()))
-    op.add_column("interview_sessions", sa.Column("candidate_cookie_digest", sa.String()))
+    op.add_column(
+        "interview_sessions", sa.Column("candidate_cookie_digest", sa.String())
+    )
     op.create_table(
         "live_rooms",
         sa.Column(

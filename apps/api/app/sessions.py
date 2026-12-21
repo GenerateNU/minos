@@ -16,7 +16,7 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app import auth, policy, scoring
+from app import auth, board, policy, scoring
 from app.clock import now
 from app.db import get_db
 from app.tables import (
@@ -25,6 +25,7 @@ from app.tables import (
     EventRecord,
     HintUsedRecord,
     InterviewSessionRecord,
+    LiveRoom,
     RedFlagRecord,
     ScoreRecord,
     SectionNoteRecord,
@@ -532,6 +533,20 @@ def create_session(body: NewSession, db: Db, at: Now) -> InterviewSession:
     )
     db.add(found)
     db.flush()
+    for part in template.sections:
+        if part.type == "whiteboard":
+            try:
+                scene = board.starting_scene(part.starting_scene)
+            except ValueError:
+                raise HTTPException(422, "Invalid starting scene") from None
+            db.add(
+                LiveRoom(
+                    session_id=found.id,
+                    section_id=part.id,
+                    material_index=-1,
+                    content=scene,
+                )
+            )
     move_to(db, found, template.sections[0].id, at)
     return saved(db, found, at)
 
@@ -665,9 +680,10 @@ def submit(session_id: uuid.UUID, db: Db, at: Now) -> InterviewSession:
             422,
             "Submit needs: " + "; ".join(", ".join(m.items) for m in view.missing),
         )
+    last = found.current_section_id
     move_to(db, found, None, at)
     found.status, found.submitted_at = "submitted", at
-    record(db, found, "score_submitted", at)
+    record(db, found, "score_submitted", at, last)
     return saved(db, found, at)
 
 
@@ -702,9 +718,10 @@ def set_decision(
 @router.get("/sessions/{session_id}/candidate")
 def candidate_view(session_id: uuid.UUID, db: Db) -> CandidateView:
     found = find(db, session_id)
-    if found.current_section_id is None:
+    part = policy.shared_part(db, found)
+    if part is None:
         return CandidateView(section=None)
-    section = section_of(snapshot(found), found.current_section_id)
+    section = section_of(snapshot(found), part)
     return CandidateView(
         section=CandidateSection(
             id=section.id,
