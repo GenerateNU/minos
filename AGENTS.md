@@ -89,6 +89,7 @@ The human reviews specs, failure lists, decisions, and anything touching authori
 - Never merge PRs. Open the PR, give the 3-line summary, and stop. Jerome merges.
 - No AI attribution: no Co-Authored-By trailer on commits, no "Generated with" line in PRs.
 - PR descriptions use the template in `.github`.
+- Every PR adds its own click-through checks to `docs/manual-test-plan.md` and links the relevant sections in "How to check".
 - A PR that changes the UI includes screenshots in "How to check", captured with Playwright. For live or interactive features, such as the whiteboard, say what to record and Jerome adds a short clip.
 - Put 3 to 5 key screenshots inline in the PR description with `gh pr edit --attach 'PATH#ALT TEXT'` (or `gh pr create --attach`). Reference each one in the body as `![alt text](./PATH)` so gh swaps in the uploaded link. Every screenshot needs alt text.
 - Never commit screenshots to the repo. Screenshots only ever show made-up candidate data.
