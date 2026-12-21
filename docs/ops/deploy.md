@@ -7,6 +7,13 @@ database for automated tests. Use fictional candidate identities for rehearsals.
 
 ## First deploy
 
+The Render CLI created `generate-minos` directly because the Blueprint plan
+added a suffix to the service name. Render assigned the exact requested
+hostname. Use the existing service for future releases. [render.yaml](../../render.yaml)
+records the settings. Editing it alone does not change this service. Leave
+the pending Blueprint unapproved. Before linking any Blueprint, verify its
+plan adopts this service and creates no additional service.
+
 1. In the Minos Neon project create a new branch called `chief-testing`.
    Prefer schema-only branching to avoid copying rows. Leave `production` and
    `dev` alone. Create an empty database named `minos_chief` from template0
@@ -17,31 +24,28 @@ database for automated tests. Use fictional candidate identities for rehearsals.
    Keep the direct URL private, change the scheme to `postgresql+psycopg://`
    and preserve TLS options. The host must not contain `-pooler`. The API and
    startup migrations share this direct connection setting.
-3. After merge, create a Render Blueprint from the repository's `main`
-   branch and root `render.yaml`. Review one free Docker web service,
-   one instance and no custom domain. Confirm the planned service name is
-   exactly `generate-minos`. If Render adds a suffix, stop before approval.
-   Update the name, origin and callback together in a PR and replan after merge.
-   Choose a region near the database.
-4. **Approving the Blueprint triggers the first deploy.** Before approval,
-   confirm the two settings supplied by the Blueprint and fill in all three
-   prompted variables in the Blueprint form. Never put credentials in the
-   repo, build arguments, command lines or logs.
+3. In Render, check the existing free Docker web service in Ohio. It runs
+   one instance from main using the root Dockerfile, health path
+   `/api/health` and Auto-Deploy set to After CI Checks Pass.
+4. Check the following settings under Environment. The initial deploy
+   starts automatically and startup refuses to run migrations or serve
+   traffic while either Google setting is missing. Never put credentials
+   in the repo, build arguments, command lines or logs.
 
 | Render variable | Source |
 | --- | --- |
 | DATABASE_URL | Direct URL above |
 | GOOGLE_CLIENT_ID | Google web OAuth client |
 | GOOGLE_CLIENT_SECRET | Secret for that client |
-| MINOS_ENV | Blueprint sets production |
-| APP_ORIGIN | Blueprint sets https://generate-minos.onrender.com |
+| MINOS_ENV | production |
+| APP_ORIGIN | https://generate-minos.onrender.com |
 
 5. In Google Cloud, add this exact authorized redirect URI to the web OAuth
-   client before approving the Blueprint.
+   client before entering both Google settings in Render.
 
    `https://generate-minos.onrender.com/api/auth/google/callback`
 
-6. Approve only after Google setup is complete. Check the assigned public
+6. After Google setup, deploy the latest passing commit. Check the assigned public
    URL matches APP_ORIGIN exactly, without a trailing slash. Wait for
    `/api/health` to return 200, then bootstrap and import below.
    Sign in with Google, create a cycle, and use Staff to approve testers.
@@ -95,13 +99,12 @@ is flagged and never overwritten. Check the existing version before retrying.
 ## Release and migrate
 
 Outside interview weeks, Render builds from main after CI passes. Before
-interview weeks set Auto-Deploy to Off in service settings and pause Blueprint
-auto-sync so a sync cannot turn it on again. Verify both settings. Freeze
+interview weeks set Auto-Deploy to Off in service settings and verify it. Freeze
 manual deploys, restarts and configuration changes while rooms are active.
 Deploys disconnect clients. Saved work reloads on reconnect, but an edit in
 flight may be lost. If sync stalls, pause edits and use screen sharing.
-After the last session review queued changes, restore Blueprint sync and
-After CI Checks, and verify the deployed commit.
+After the last session review queued changes, restore After CI Checks Pass
+and verify the deployed commit.
 
 Review migrations before merge. Confirm a usable Neon restore point and
 test against disposable Docker Postgres. Use additive changes compatible
@@ -115,7 +118,7 @@ Check the health URL and the release checks after each rollout.
 
 ## Roll back
 
-Stop automatic deployments and Blueprint sync. Record the failing and
+Stop automatic deployments. Record the failing and
 last good commit, current database revision and configuration without
 secret values. Verify the previous image understands the current schema.
 If its Alembic history lacks the installed revision, deploy a reviewed
