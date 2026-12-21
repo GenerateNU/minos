@@ -979,3 +979,34 @@ def test_candidate_access_ends_at_unlock_or_deadline(
         clock.advance(1)
     assert guest.get(path).status_code == 401
     assert guest.post(path, json=body).status_code == 401
+
+
+@pytest.mark.parametrize("origin", ["", "https://elsewhere.example"])
+def test_staff_socket_rejects_wrong_origin(client: TestClient, origin: str) -> None:
+    from starlette.websockets import WebSocketDisconnect
+
+    sid = new_session(client)
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(
+            f"/live/staff/{sid}/shelf/-1", headers={"Origin": origin}
+        ) as ws:
+            ws.receive_json()
+
+
+def test_open_socket_loses_access_after_revocation(client: TestClient) -> None:
+    from starlette.websockets import WebSocketDisconnect
+
+    sid = new_session(client)
+    assert client.put(
+        f"/sessions/{sid}/current", json={"section_id": "shelf"}
+    ).is_success
+    guest = guest_browser()
+    assert guest.post(
+        f"/candidate/{sid}", json={"token": issue_link(client, sid)}
+    ).is_success
+    with guest.websocket_connect(f"/live/candidate/{sid}/shelf/-1") as ws:
+        assert ws.receive_json()["elements"] == []
+        assert client.delete(f"/sessions/{sid}/candidate-link").is_success
+        with pytest.raises(WebSocketDisconnect) as closed:
+            ws.receive_json()
+        assert closed.value.code == 4401
