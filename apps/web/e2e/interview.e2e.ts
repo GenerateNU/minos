@@ -95,6 +95,10 @@ test("submit stays blocked until everything is in, then the scorecard adds up", 
   await expect(submit).toBeEnabled();
   await shot(page, "04-ready-to-submit");
 
+  const rooms: string[] = [];
+  page.on("websocket", socket => {
+    if (socket.url().includes("/live/")) rooms.push(socket.url());
+  });
   await submit.click();
 
   // The dev server compiles a route on its first visit, which can take a while.
@@ -113,6 +117,9 @@ test("submit stays blocked until everything is in, then the scorecard adds up", 
   await expect(page.locator("details canvas.interactive")).toBeVisible({ timeout: 30000 });
   await expect(page.locator("details").getByText("Read only")).toHaveCount(2);
   await expect(page.locator("details .cm-content[contenteditable=true]")).toHaveCount(0);
+  await page.getByText("Saved work / Sketch a seed shelf").click();
+  await page.getByText("Saved work / Sketch a seed shelf").click();
+  expect(rooms).toEqual([]);
 });
 
 test("candidate link follows the part, saves edits and revokes access", async ({ page, browser }) => {
@@ -124,6 +131,12 @@ test("candidate link follows the part, saves edits and revokes access", async ({
   const requests: string[] = [];
   guest.on("request", request => requests.push(request.url()));
   const token = url.split("#")[1];
+  const bare = await browser.newPage();
+  await bare.route("**/*", route => route.request().resourceType() === "script"
+    ? route.abort() : route.continue());
+  await bare.goto(url);
+  expect(new URL(bare.url()).hash.length).toBe(0);
+  await bare.close();
   await guest.goto(url);
   await expect(guest.getByRole("heading", { name: "Seed library orientation" })).toBeVisible();
   expect(guest.url()).toBe(url.split("#")[0]);
@@ -169,6 +182,10 @@ test("candidate link follows the part, saves edits and revokes access", async ({
   await openPart(page, "Sketch a seed shelf");
   await expect(guest.getByText("1 shape", { exact: true })).toBeVisible();
   expect(requests.some(request => request.includes(token))).toBe(false);
+  expect([...new Set(requests.filter(r => /^https?:/.test(r)).map(r => new URL(r).origin))])
+    .toEqual([new URL(url).origin]);
+  expect(await guest.evaluate(() => Reflect.get(window, "EXCALIDRAW_ASSET_PATH")))
+    .toBe("/excalidraw/");
   const second = await browser.newPage();
   await second.goto(url);
   await expect(second.getByText("1 shape", { exact: true })).toBeVisible();

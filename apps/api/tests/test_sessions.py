@@ -813,6 +813,11 @@ def test_deleting_a_cycles_sessions_deletes_all_their_candidate_data(
     spring, fall = new_cycle(client, "Spring"), new_cycle(client, "Fall")
     for cycle in (spring, fall):
         sid = new_session(client, cycle_id=cycle)
+        assert (
+            guest_browser()
+            .post(f"/candidate/{sid}", json={"token": issue_link(client, sid)})
+            .is_success
+        )
         fill_everything(client, sid)
         client.put(f"/sessions/{sid}/notes/sorting", json={"text": "x"})
         client.put(f"/sessions/{sid}/hints/shelf/0", json={"used": True})
@@ -1010,3 +1015,135 @@ def test_open_socket_loses_access_after_revocation(client: TestClient) -> None:
         with pytest.raises(WebSocketDisconnect) as closed:
             ws.receive_json()
         assert closed.value.code == 4401
+
+
+def redeem(client: TestClient, sid: str, token: str) -> None:
+    assert client.post(f"/candidate/{sid}", json={"token": token}).is_success
+
+
+def test_independent_cookie_and_link_deadlines(
+    client: TestClient, clock: Clock
+) -> None:
+    sid = new_session(client)
+    path = f"/candidate/{sid}"
+    token = issue_link(client, sid)
+    first, second = guest_browser(), guest_browser()
+    redeem(first, sid, token)
+    clock.advance(43199)
+    assert first.get(path).is_success
+    redeem(second, sid, token)
+    clock.advance(1)
+    assert first.get(path).status_code == 401
+    assert second.get(path).is_success
+    clock.advance(43199)
+    redeem(first, sid, token)
+    assert first.get(path).is_success
+    clock.advance(1)
+    assert first.get(path).status_code == 401
+    assert second.post(path, json={"token": token}).status_code == 401
+
+
+def test_bad_candidate_credentials_never_lock(client: TestClient, db: Session) -> None:
+    from sqlalchemy import event
+
+    sid = new_session(client)
+    issue_link(client, sid)
+    guest = guest_browser()
+    guest.cookies.set(f"candidate_{sid}", "bad")
+    statements: list[str] = []
+
+    def record(conn: Any, cursor: Any, statement: str, *args: Any) -> None:
+        statements.append(statement.upper())
+
+    bind = db.get_bind()
+    event.listen(bind, "before_cursor_execute", record)
+    try:
+        assert guest.get(f"/candidate/{sid}").status_code == 401
+        assert guest.post(f"/candidate/{sid}", json={"token": "bad"}).status_code == 401
+    finally:
+        event.remove(bind, "before_cursor_execute", record)
+    assert statements and not any("FOR UPDATE" in sql for sql in statements)
+
+
+@pytest.mark.parametrize("action", ["disable", "demote"])
+def test_staff_change_revokes_only_owned_links(
+    client: TestClient, db: Session, clock: Clock, action: str
+) -> None:
+    from app.auth import login
+    from app.tables import Account
+
+    owner = Account(email="owner@example.org", subject="owner", role="Chief")
+    db.add(owner)
+    db.flush()
+    other = guest_browser()
+    other.cookies.set("minos", login(db, owner, clock()))
+    db.commit()
+    cycle = new_cycle(client)
+    sid, unaffected = new_session(other, cycle), new_session(client, cycle)
+    guest = guest_browser()
+    token = issue_link(other, sid)
+    redeem(guest, sid, token)
+    redeem(guest, unaffected, issue_link(client, unaffected))
+    assert client.post(f"/auth/{action}", json={"id": str(owner.id)}).is_success
+    assert guest.get(f"/candidate/{sid}").status_code == 401
+    assert guest.post(f"/candidate/{sid}", json={"token": token}).status_code == 401
+    assert guest.get(f"/candidate/{unaffected}").is_success
+
+
+@pytest.mark.parametrize("case", ["missing", "foreign", "other", "part", "private"])
+def test_candidate_socket_scope(client: TestClient, case: str) -> None:
+    from starlette.websockets import WebSocketDisconnect
+
+    cycle = new_cycle(client)
+    sid = new_session(client, cycle)
+    guest = guest_browser()
+    redeem(guest, sid, issue_link(client, sid))
+    if case == "other":
+        value = guest.cookies[f"candidate_{sid}"]
+        sid = new_session(client, cycle)
+        redeem(guest, sid, issue_link(client, sid))
+        guest.cookies.clear()
+        guest.cookies.set(f"candidate_{sid}", value)
+    if case != "part":
+        assert client.put(
+            f"/sessions/{sid}/current", json={"section_id": "shelf"}
+        ).is_success
+    if case == "missing":
+        del guest.headers["Origin"]
+    if case == "foreign":
+        guest.headers["Origin"] = "https://elsewhere.example"
+    index = 1 if case == "private" else -1
+    with pytest.raises(WebSocketDisconnect):
+        with guest.websocket_connect(f"/live/candidate/{sid}/shelf/{index}") as ws:
+            ws.receive_json()
+
+
+@pytest.mark.parametrize("index", [-1, 0])
+def test_late_edit_restores_frozen_room(client: TestClient, index: int) -> None:
+    sid = new_session(client)
+    fill_everything(client, sid)
+    assert client.put(
+        f"/sessions/{sid}/current", json={"section_id": "shelf"}
+    ).is_success
+    guest = guest_browser()
+    redeem(guest, sid, issue_link(client, sid))
+    with guest.websocket_connect(f"/live/candidate/{sid}/shelf/{index}") as ws:
+        initial = ws.receive_json()
+        assert initial["editable"]
+        assert client.post(f"/sessions/{sid}/submit").is_success
+        ws.send_json({"text": "late"} if index == 0 else {"elements": []})
+        response = ws.receive_json()
+        if "error" not in response:
+            assert not response["editable"]
+            response = ws.receive_json()
+        assert response["error"]
+        final = ws.receive_json()
+        assert not final["editable"]
+        field = "text" if index == 0 else "elements"
+        assert final[field] == initial[field]
+
+
+def test_database_errors_hide_parameters() -> None:
+    from app.db import engine
+
+    assert engine().hide_parameters

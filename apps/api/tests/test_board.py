@@ -74,3 +74,18 @@ def test_scene_limits_apply_across_batches() -> None:
         merge(saved, [shape()])
     with pytest.raises(ValueError):
         merge([], [shape(type="text", text="x" * 4_194_304)])
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"seed": 2**80},
+        {"updated": 2**80},
+        {"fontFamily": 2**80},
+        {"roundness": {"type": 2**80}},
+        {"fixedSegments": [{"index": 2**80, "start": [0, 0], "end": [1, 1]}]},
+    ],
+)
+def test_board_integers_are_bounded(fields: dict[str, Any]) -> None:
+    with pytest.raises(ValueError):
+        merge([], [shape(**fields)])
