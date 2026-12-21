@@ -109,6 +109,10 @@ test("submit stays blocked until everything is in, then the scorecard adds up", 
   // scorecard's paragraph, not the hidden textarea.
   await expect(page.locator("p", { hasText: "Organised and calm under questions" })).toBeVisible();
   await shot(page, "05-scorecard");
+  await page.getByText("Saved work / Sketch a seed shelf").click();
+  await expect(page.locator("details canvas.interactive")).toBeVisible({timeout:30000});
+  await expect(page.locator("details").getByText("Read only")).toHaveCount(2);
+  await expect(page.locator("details .cm-content[contenteditable=true]")).toHaveCount(0);
 });
 
 test("candidate link follows the part, saves edits and revokes access", async ({ page, browser }) => {
@@ -117,6 +121,9 @@ test("candidate link follows the part, saves edits and revokes access", async ({
   await page.getByRole("button", { name: "Create candidate link" }).click();
   const url = await page.getByLabel("Private candidate link").inputValue();
   const guest = await browser.newPage();
+  const requests: string[] = [];
+  guest.on("request", request => requests.push(request.url()));
+  const token = url.split("#")[1];
   await guest.goto(url);
   await expect(guest.getByRole("heading", { name: "Seed library orientation" })).toBeVisible();
   expect(guest.url()).toBe(url.split("#")[0]);
@@ -124,7 +131,9 @@ test("candidate link follows the part, saves edits and revokes access", async ({
   await expect(guest.getByText("Demo facilitator note")).toHaveCount(0);
   const editor = guest.locator(".cm-content[contenteditable=true]");
   await editor.click();
-  await guest.keyboard.type("Fresh packet ");
+  await guest.keyboard.press("Control+End");
+  await guest.keyboard.press("Enter");
+  await guest.keyboard.type("Fresh packet D: mint");
   await expect(page.locator(".cm-content").first()).toContainText("Fresh packet");
   const canvas = guest.locator("canvas.interactive");
   await expect(canvas).toBeVisible({ timeout: 60000 });
@@ -132,20 +141,72 @@ test("candidate link follows the part, saves edits and revokes access", async ({
   await canvas.click();
   await guest.keyboard.press("r");
   const box = (await canvas.boundingBox())!;
-  await guest.mouse.move(box.x + 180, box.y + 180);
+  await guest.mouse.move(box.x + 440, box.y + 180);
   await guest.mouse.down();
-  await guest.mouse.move(box.x + 380, box.y + 300, { steps: 5 });
+  await guest.mouse.move(box.x + 660, box.y + 300, { steps: 5 });
   await guest.mouse.up();
   await expect(page.getByText("1 shape", { exact: true })).toBeVisible();
   await guest.reload();
   await expect(editor).toContainText("Fresh packet");
   await expect(guest.getByText("1 shape", { exact: true })).toBeVisible();
+  await expect(guest.getByText("Demo facilitator note")).toHaveCount(0);
+  await expect(guest.getByText("Live Candidate")).toHaveCount(0);
+  await expect(canvas).toBeVisible();
   await shot(guest, "live-candidate");
+  await page.locator("canvas.interactive").scrollIntoViewIfNeeded();
   await shot(page, "live-console");
+  // Interrupt the browser connections while keeping both real servers running.
+  await guest.context().setOffline(true);
+  await expect(editor).toHaveCount(0);
   await page.getByRole("button", { name: "Reset to original" }).click();
+  await guest.context().setOffline(false);
+  await expect(editor).toBeVisible();
+  await expect(guest.getByText("1 shape", { exact: true })).toBeVisible();
   await expect(editor).not.toContainText("Fresh packet");
+  await openPart(page, "Sort an incoming donation");
+  await expect(guest.getByRole("heading", {name:"Sort an incoming donation"})).toBeVisible();
+  await expect(canvas).toHaveCount(0);
+  await openPart(page, "Sketch a seed shelf");
+  await expect(guest.getByText("1 shape", {exact:true})).toBeVisible();
+  expect(requests.some(request => request.includes(token))).toBe(false);
+  const second = await browser.newPage();
+  await second.goto(url);
+  await expect(second.getByText("1 shape", {exact:true})).toBeVisible();
   await page.getByRole("button", { name: "Revoke link", exact: true }).click();
+  await expect(second.getByText(/ask.*new link/i)).toBeVisible();
+  await second.close();
   await expect(guest.getByText(/ask.*new link/i)).toBeVisible();
   await shot(guest, "live-revoked");
   await guest.close();
+});
+
+test("another Chief can end a live interview link but cannot replace it", async ({page,browser}) => {
+  await startInterview(page, "Access Candidate");
+  const origin = new URL(page.url()).origin;
+  const sid = page.url().split("/").pop();
+  const path = "/api/sessions/" + sid + "/candidate-link";
+  const headers = { Origin: origin };
+  const owner = page;
+  const visitor = await browser.newPage();
+  const chief = await browser.newPage();
+  for (const [person,role] of [[visitor,"Interviewer"],[chief,"Chief"]] as const) {
+    const email = "live-" + role.toLowerCase() + "@example.org";
+    const approval = await owner.request.post("/api/auth/allowlist", {headers,data:{email,role}});
+    expect(approval.ok()).toBeTruthy();
+    await google(person,email);
+  }
+  expect((await visitor.request.post(path,{headers})).status()).toBe(404);
+  expect((await visitor.request.delete(path,{headers})).status()).toBe(404);
+  expect((await chief.request.post(path,{headers})).status()).toBe(403);
+  await owner.getByRole("button", {name:"Create candidate link"}).click();
+  const url = await owner.getByLabel("Private candidate link").inputValue();
+  await visitor.goto(url);
+  await expect(visitor.getByRole("heading",{name:"Seed library orientation"})).toBeVisible();
+  await expect(visitor.getByText("live-interviewer@example.org")).toHaveCount(0);
+  await chief.goto(owner.url());
+  await expect(chief.getByRole("button", {name:"Create candidate link"})).toHaveCount(0);
+  await chief.getByRole("button",{name:"Revoke link",exact:true}).click();
+  await expect(visitor.getByText(/ask.*new link/i)).toBeVisible();
+  await visitor.close();
+  await chief.close();
 });
