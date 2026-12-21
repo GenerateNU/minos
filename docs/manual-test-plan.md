@@ -181,6 +181,17 @@ the normal controls cannot send.
 
 ## Chief testing deployment
 
+### Blueprint review before first deploy
+
+- [ ] Open the Render Blueprint plan for main. Check for one free web
+  service named exactly `generate-minos`. Stop if Render adds a suffix.
+- [ ] Compare the host in the [Google callback](ops/deploy.md#first-deploy)
+  with the planned service and APP_ORIGIN. Confirm all five settings are
+  supplied without revealing secrets. Leave the plan unapproved until
+  Google setup is confirmed. Approval starts the first deploy.
+
+### Image and live checks
+
 - [ ] Run Docker Desktop on Linux containers. From the repo root build with
   `docker build -t minos:smoke .`. Install the web dependencies and Playwright
   Chromium. With Node 24, Python 3.12 and OpenSSL on PATH, run

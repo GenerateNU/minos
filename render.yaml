@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: minos-generate
+    name: generate-minos
     runtime: docker
     plan: free
     branch: main
@@ -11,7 +11,7 @@ services:
       - key: MINOS_ENV
         value: production
       - key: APP_ORIGIN
-        value: https://minos-generate.onrender.com
+        value: https://generate-minos.onrender.com
       - key: DATABASE_URL
         sync: false
       - key: GOOGLE_CLIENT_ID
