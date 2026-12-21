@@ -24,11 +24,7 @@ Order: finish template validation, then a throwaway spike of the whiteboard rela
 
 ## Now
 
-- Staff accounts, Google sign-in and access rules in [spec 07](specs/07-accounts-and-auth.md)
-
-## Next
-
-- A throwaway spike of the live whiteboard relay, kept out of main
+- Deploy for Chief testing ([spec 08](specs/08-deployment.md)). Google sign-in and live candidate work have shipped.
 
 ## PR 5 plan: account and deployment checks
 
@@ -70,12 +66,11 @@ Carry forward the independent review of [PR 12](https://github.com/GenerateNU/mi
 ## Later
 
 - Admin page for uploading templates
-- Live shared whiteboard
 - Candidate list, CSV export and score distribution
 - Project skills for writing specs and templates
 - Bands (labels for score totals), once we have real totals from interviews
 
 ## Open questions
 
-- Where to host, decided in the deploy PR. There is no custom domain yet. Either a Generate subdomain (for example `minos.<domain>` and `api.minos.<domain>`), or one Render service serving the web app and the API from one origin. Render's free tier while testing, paid only during interview weeks if needed. It must support WebSockets and not sleep during an interview. Until then, sign-in assumes the web app and API share one origin (same-site cookies), and nothing is designed around a cross-site setup.
+- Reassess free hosting before interview weeks. See [decision 0005](decisions/0005-hosting.md).
 - The "what this candidate does well" line: proposed, confirm before building.
