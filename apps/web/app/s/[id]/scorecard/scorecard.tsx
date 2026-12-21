@@ -4,6 +4,8 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { useChief } from "@/app/access";
+import { LinkControls, LiveCode } from "@/components/live";
+import { Board } from "@/components/board-loader";
 import { Inline } from "@/components/inline";
 import { api, clock, roman, type InterviewSession } from "@/lib/api";
 
@@ -58,7 +60,19 @@ export function ScorecardView() {
       <p className="mt-1 font-plex text-sm">
         {template.name} v{template.version} · {session.format} min
       </p>
+      <LinkControls id={id} create={false} />
       <hr className="my-6 border-ink" />
+      {template.sections.map(part => {
+        const room = { id, part: part.id, readOnly: true };
+        const code = (part.materials ?? []).map((m, i) => m.editable && m.audience !== "interviewer" ?
+          <div key={i}>{m.label}<LiveCode room={room} material={m} index={i} /></div> : null);
+        if (part.type !== "whiteboard" && !code.some(Boolean)) return null;
+        return <details key={part.id} className="my-4">
+          <summary className="cursor-pointer">Saved work / {part.title}</summary>
+          {code}
+          {part.type === "whiteboard" && <Board {...room} />}
+        </details>;
+      })}
       {error && (
         <p role="alert" className="mb-6 border-2 border-clay px-4 py-3 text-clay">
           {error}

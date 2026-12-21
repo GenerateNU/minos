@@ -110,7 +110,7 @@ test("submit stays blocked until everything is in, then the scorecard adds up", 
   await expect(page.locator("p", { hasText: "Organised and calm under questions" })).toBeVisible();
   await shot(page, "05-scorecard");
   await page.getByText("Saved work / Sketch a seed shelf").click();
-  await expect(page.locator("details canvas.interactive")).toBeVisible({timeout:30000});
+  await expect(page.locator("details canvas.interactive")).toBeVisible({ timeout: 30000 });
   await expect(page.locator("details").getByText("Read only")).toHaveCount(2);
   await expect(page.locator("details .cm-content[contenteditable=true]")).toHaveCount(0);
 });
@@ -164,14 +164,14 @@ test("candidate link follows the part, saves edits and revokes access", async ({
   await expect(guest.getByText("1 shape", { exact: true })).toBeVisible();
   await expect(editor).not.toContainText("Fresh packet");
   await openPart(page, "Sort an incoming donation");
-  await expect(guest.getByRole("heading", {name:"Sort an incoming donation"})).toBeVisible();
+  await expect(guest.getByRole("heading", { name: "Sort an incoming donation" })).toBeVisible();
   await expect(canvas).toHaveCount(0);
   await openPart(page, "Sketch a seed shelf");
-  await expect(guest.getByText("1 shape", {exact:true})).toBeVisible();
+  await expect(guest.getByText("1 shape", { exact: true })).toBeVisible();
   expect(requests.some(request => request.includes(token))).toBe(false);
   const second = await browser.newPage();
   await second.goto(url);
-  await expect(second.getByText("1 shape", {exact:true})).toBeVisible();
+  await expect(second.getByText("1 shape", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Revoke link", exact: true }).click();
   await expect(second.getByText(/ask.*new link/i)).toBeVisible();
   await second.close();
@@ -180,7 +180,7 @@ test("candidate link follows the part, saves edits and revokes access", async ({
   await guest.close();
 });
 
-test("another Chief can end a live interview link but cannot replace it", async ({page,browser}) => {
+test("another Chief can end a live interview link but cannot replace it", async ({ page, browser }) => {
   await startInterview(page, "Access Candidate");
   const origin = new URL(page.url()).origin;
   const sid = page.url().split("/").pop();
@@ -189,24 +189,27 @@ test("another Chief can end a live interview link but cannot replace it", async 
   const owner = page;
   const visitor = await browser.newPage();
   const chief = await browser.newPage();
-  for (const [person,role] of [[visitor,"Interviewer"],[chief,"Chief"]] as const) {
+  for (const [person, role] of [[visitor, "Interviewer"], [chief, "Chief"]] as const) {
     const email = "live-" + role.toLowerCase() + "@example.org";
-    const approval = await owner.request.post("/api/auth/allowlist", {headers,data:{email,role}});
+    const approval = await owner.request.post("/api/auth/allowlist", { headers, data: { email, role } });
     expect(approval.ok()).toBeTruthy();
-    await google(person,email);
+    await google(person, email);
   }
-  expect((await visitor.request.post(path,{headers})).status()).toBe(404);
-  expect((await visitor.request.delete(path,{headers})).status()).toBe(404);
-  expect((await chief.request.post(path,{headers})).status()).toBe(403);
-  await owner.getByRole("button", {name:"Create candidate link"}).click();
+  expect((await visitor.request.post(path, { headers })).status()).toBe(404);
+  expect((await visitor.request.delete(path, { headers })).status()).toBe(404);
+  expect((await chief.request.post(path, { headers })).status()).toBe(403);
+  await owner.getByRole("button", { name: "Create candidate link" }).click();
   const url = await owner.getByLabel("Private candidate link").inputValue();
   await visitor.goto(url);
-  await expect(visitor.getByRole("heading",{name:"Seed library orientation"})).toBeVisible();
+  await expect(visitor.getByRole("heading", { name: "Seed library orientation" })).toBeVisible();
   await expect(visitor.getByText("live-interviewer@example.org")).toHaveCount(0);
   await chief.goto(owner.url());
-  await expect(chief.getByRole("button", {name:"Create candidate link"})).toHaveCount(0);
-  await chief.getByRole("button",{name:"Revoke link",exact:true}).click();
+  await expect(chief.getByRole("button", { name: "Create candidate link" })).toHaveCount(0);
+  await chief.getByRole("button", { name: "Revoke link", exact: true }).click();
   await expect(visitor.getByText(/ask.*new link/i)).toBeVisible();
+  // Leave the original Chief as the only Chief for the demotion race.
+  const { id } = await (await chief.request.get("/api/auth/me")).json();
+  expect((await owner.request.post("/api/auth/demote", { headers, data: { id } })).ok()).toBeTruthy();
   await visitor.close();
   await chief.close();
 });

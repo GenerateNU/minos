@@ -3,6 +3,8 @@
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import { LiveCode, LinkControls } from "@/components/live";
+import { Board } from "@/components/board-loader";
 import { CodeView } from "@/components/code-view";
 import { Inline } from "@/components/inline";
 import {
@@ -143,23 +145,24 @@ export function Console() {
   );
 
   return (
-    <fieldset disabled={locked} className="contents">
-      <div className="grid h-screen grid-cols-[300px_1fr] grid-rows-[auto_1fr_auto]">
-        <header className="col-span-2 flex items-center justify-between border-b border-rule px-6 py-3">
-          <span className="font-serif text-xl">
-            {template.name}
-            <span className="ml-3 font-plex text-sm">{session.candidate_name}</span>
+    <div className="grid h-screen grid-cols-[300px_1fr] grid-rows-[auto_1fr_auto]">
+      <header className="col-span-2 flex items-center justify-between border-b border-rule px-6 py-3">
+        <span className="font-serif text-xl">
+          {template.name}
+          <span className="ml-3 font-plex text-sm">{session.candidate_name}</span>
+        </span>
+        <span className="flex items-center gap-6 font-plex text-sm">
+          <LinkControls key={step} id={id} create={!locked} />
+          <a href={`/preview/${id}`} target="_blank" className="underline">
+            Candidate view ↗
+          </a>
+          <span className={totalSeconds > totalPlanned * 60 ? "font-bold text-clay" : ""}>
+            {clock(totalSeconds)} · ~{totalPlanned} min
           </span>
-          <span className="flex items-center gap-6 font-plex text-sm">
-            <a href={`/c/${id}`} target="_blank" className="underline">
-              Candidate view ↗
-            </a>
-            <span className={totalSeconds > totalPlanned * 60 ? "font-bold text-clay" : ""}>
-              {clock(totalSeconds)} · ~{totalPlanned} min
-            </span>
-          </span>
-        </header>
+        </span>
+      </header>
 
+      <fieldset disabled={locked} className="contents">
         <nav className="min-h-0 overflow-auto border-r border-rule">
           <ol>
             {sections.map((s, i) => {
@@ -242,13 +245,16 @@ export function Console() {
                 </Block>
               )}
 
-              {(section.materials ?? []).map((m) => (
-                <MaterialBlock key={m.label} material={m} />
+              {(section.materials ?? []).map((m, i) => (
+                m.editable && m.audience !== "interviewer" ?
+                  <Block key={section.id + i} title={m.label}>
+                    <LiveCode room={{ id, part: section.id, readOnly: locked }} material={m} index={i} />
+                  </Block> : <MaterialBlock key={i} material={m} />
               ))}
 
               {section.type === "whiteboard" && (
                 <Block title="Whiteboard">
-                  <p>The live whiteboard isn&apos;t connected yet. Ask the candidate to share their screen.</p>
+                  <Board key={section.id} id={id} part={section.id} readOnly={locked} />
                 </Block>
               )}
 
@@ -420,8 +426,8 @@ export function Console() {
             </div>
           </div>
         </footer>
-      </div>
-    </fieldset>
+      </fieldset>
+    </div>
   );
 }
 

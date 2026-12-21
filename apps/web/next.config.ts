@@ -12,6 +12,7 @@ const nextConfig: NextConfig = {
     return [
       { source: "/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
       // Google sign-in and one-time recovery links render on the home page.
+      { source: "/c/:path*", headers: [{ key: "Cache-Control", value: "no-store" }] },
       { source: "/", headers: [{ key: "Cache-Control", value: "no-store" }] },
     ];
   },
