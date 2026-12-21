@@ -181,14 +181,14 @@ the normal controls cannot send.
 
 ## Chief testing deployment
 
-### Blueprint review before first deploy
+### Direct Render service review
 
-- [ ] Open the Render Blueprint plan for main. Check for one free web
-  service named exactly `generate-minos`. Stop if Render adds a suffix.
+- [ ] Open generate-minos in Render. Compare Settings with render.yaml.
+  Verify one free Docker instance, main, After CI Checks Pass and
+  `/api/health`. Leave the pending Blueprint unapproved.
 - [ ] Compare the host in the [Google callback](ops/deploy.md#first-deploy)
-  with the planned service and APP_ORIGIN. Confirm all five settings are
-  supplied without revealing secrets. Leave the plan unapproved until
-  Google setup is confirmed. Approval starts the first deploy.
+  with the assigned URL and APP_ORIGIN. After Google setup confirm all
+  five variable names are present without revealing secrets.
 
 ### Image and live checks
 
@@ -208,5 +208,5 @@ the normal controls cannot send.
   their own edits. With approval and no other users, restart the service.
   Confirm reconnect without refresh, both saved drawings and text, then
   exchange another edit. Never record private prompts or links.
-- [ ] Confirm automatic deploys and Blueprint sync are off before interviews.
-  After the week verify CI passes before restoring both.
+- [ ] Confirm automatic deploys are off before interviews.
+  After the week verify CI passes before restoring After CI Checks Pass.
