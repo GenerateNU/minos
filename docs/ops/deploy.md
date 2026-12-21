@@ -19,9 +19,14 @@ database for automated tests. Use fictional candidate identities for rehearsals.
    startup migrations share this direct connection setting.
 3. After merge, create a Render Blueprint from the repository's `main`
    branch and root `render.yaml`. Review one free Docker web service,
-   `minos-generate`, one instance, no custom domain. Choose a region near
-   the database. Supply the three prompted values under Environment.
-   Never put them in the repo, build arguments, command lines or logs.
+   one instance and no custom domain. Confirm the planned service name is
+   exactly `generate-minos`. If Render adds a suffix, stop before approval.
+   Update the name, origin and callback together in a PR and replan after merge.
+   Choose a region near the database.
+4. **Approving the Blueprint triggers the first deploy.** Before approval,
+   confirm the two settings supplied by the Blueprint and fill in all three
+   prompted variables in the Blueprint form. Never put credentials in the
+   repo, build arguments, command lines or logs.
 
 | Render variable | Source |
 | --- | --- |
@@ -29,16 +34,16 @@ database for automated tests. Use fictional candidate identities for rehearsals.
 | GOOGLE_CLIENT_ID | Google web OAuth client |
 | GOOGLE_CLIENT_SECRET | Secret for that client |
 | MINOS_ENV | Blueprint sets production |
-| APP_ORIGIN | Blueprint sets https://minos-generate.onrender.com |
+| APP_ORIGIN | Blueprint sets https://generate-minos.onrender.com |
 
-4. Check the assigned public URL before inviting anyone. If Render adds
-   a suffix, update the Blueprint origin to match exactly, without a trailing
-   slash, and redeploy. In the Google OAuth web client add this authorized
-   redirect URI, adjusting only the host if Render assigned a different one.
+5. In Google Cloud, add this exact authorized redirect URI to the web OAuth
+   client before approving the Blueprint.
 
-   `https://minos-generate.onrender.com/api/auth/google/callback`
+   `https://generate-minos.onrender.com/api/auth/google/callback`
 
-5. Wait for `/api/health` to return 200, then bootstrap and import below.
+6. Approve only after Google setup is complete. Check the assigned public
+   URL matches APP_ORIGIN exactly, without a trailing slash. Wait for
+   `/api/health` to return 200, then bootstrap and import below.
    Sign in with Google, create a cycle, and use Staff to approve testers.
    Allow about a minute for a cold start after 15 minutes without incoming
    requests or WebSocket messages. An open idle tab is no guarantee of uptime.
@@ -58,7 +63,7 @@ minos_production() (
   read -r -s -p 'Direct chief-testing database URL: ' DATABASE_URL </dev/tty
   printf '\n'
   export DATABASE_URL
-  export APP_ORIGIN=https://minos-generate.onrender.com
+  export APP_ORIGIN=https://generate-minos.onrender.com
   exec .venv/bin/python "$@"
 )
 minos_production -m app.accounts bootstrap 'first-chief@example.org'
