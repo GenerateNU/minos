@@ -886,3 +886,96 @@ def test_cycles_and_templates_are_listed(client: TestClient) -> None:
         "version": 1,
         "name": seed_template()["name"],
     } in templates
+
+
+def issue_link(client: TestClient, sid: str) -> str:
+    response = client.post(f"/sessions/{sid}/candidate-link")
+    assert response.status_code == 200, response.text
+    url = response.json()["url"]
+    prefix, token = url.split("#")
+    assert prefix == f"http://localhost:3000/c/{sid}"
+    assert len(token) >= 43
+    return str(token)
+
+
+def guest_browser() -> TestClient:
+    return TestClient(app, headers={"Origin": "http://localhost:3000"})
+
+
+def test_candidate_link_is_private_and_scoped(
+    client: TestClient, db: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    cycle = new_cycle(client)
+    sid, other = new_session(client, cycle), new_session(client, cycle)
+    token = issue_link(client, sid)
+    guest = guest_browser()
+    path = f"/candidate/{sid}"
+    body = {"token": token}
+    assert guest.get(path).status_code == 401
+    assert guest.post(f"/candidate/{other}", json=body).status_code == 401
+    for origin in ("", "https://other.example"):
+        response = guest.post(path, json=body, headers={"Origin": origin})
+        assert response.status_code == 403
+    assert TestClient(app).post(path, json=body).status_code == 403
+    response = guest.post(path, json=body)
+    assert response.status_code == 200
+    assert "httponly" in response.headers["set-cookie"].lower()
+    assert "no-store" in response.headers["cache-control"]
+    assert response.headers["referrer-policy"] == "no-referrer"
+    assert token not in response.headers["set-cookie"]
+    assert token not in response.text
+    assert guest.get(path).json() == client.get(f"/sessions/{sid}/candidate").json()
+    assert guest.get(f"/candidate/{other}").status_code == 401
+    assert guest.get(f"/sessions/{sid}").status_code == 401
+    assert guest.post(f"/sessions/{sid}/candidate-link").status_code == 401
+    assert client.get(path).status_code == 401
+    assert token not in client.get(f"/sessions/{sid}").text
+    for table in ("interview_sessions", "session_events"):
+        rows = db.execute(text(f"SELECT row_to_json(t) FROM {table} AS t")).all()
+        assert token not in str(rows)
+    assert token not in caplog.text
+
+
+def test_rotation_and_revocation_end_existing_grants(client: TestClient) -> None:
+    sid = new_session(client)
+    path = f"/candidate/{sid}"
+    first = issue_link(client, sid)
+    tabs = [guest_browser(), guest_browser()]
+    for tab in tabs:
+        assert tab.post(path, json={"token": first}).status_code == 200
+    second = issue_link(client, sid)
+    assert second != first
+    for tab in tabs:
+        assert tab.get(path).status_code == 401
+        assert tab.post(path, json={"token": first}).status_code == 401
+        assert tab.post(path, json={"token": second}).status_code == 200
+    assert client.delete(f"/sessions/{sid}/candidate-link").is_success
+    for tab in tabs:
+        assert tab.get(path).status_code == 401
+        rejected = tab.post(path, json={"token": second})
+        assert rejected.status_code == 401
+        assert rejected.json() == tab.post(path, json={"token": "bad"}).json()
+
+
+@pytest.mark.parametrize("unlock", [True, False])
+def test_candidate_access_ends_at_unlock_or_deadline(
+    client: TestClient, clock: Clock, unlock: bool
+) -> None:
+    sid = new_session(client)
+    path = f"/candidate/{sid}"
+    guest = guest_browser()
+    body = {"token": issue_link(client, sid)}
+    assert guest.post(path, json=body).status_code == 200
+    clock.advance(5400)
+    fill_everything(client, sid)
+    assert client.post(f"/sessions/{sid}/submit").is_success
+    assert client.post(f"/sessions/{sid}/candidate-link").status_code == 409
+    clock.advance(299)
+    assert guest.get(path).status_code == 200
+    if unlock:
+        assert client.post(f"/sessions/{sid}/unlock").is_success
+    else:
+        clock.advance(1)
+    assert guest.get(path).status_code == 401
+    assert guest.post(path, json=body).status_code == 401
