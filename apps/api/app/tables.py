@@ -87,7 +87,9 @@ class InterviewSessionRecord(Base):
     template_snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB)
     format: Mapped[str] = mapped_column(String)
     candidate_link_digest: Mapped[str | None] = mapped_column(String)
-    candidate_cookie_digest: Mapped[str | None] = mapped_column(String)
+    candidate_link_expires: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
     candidate_name: Mapped[str] = mapped_column(String)
     candidate_email: Mapped[str | None] = mapped_column(String)
     recording_url: Mapped[str | None] = mapped_column(String)
@@ -225,3 +227,13 @@ class LiveRoom(Base):
     section_id: Mapped[str] = mapped_column(String, primary_key=True)
     material_index: Mapped[int] = mapped_column(Integer, primary_key=True)
     content: Mapped[list[dict[str, Any]] | str] = mapped_column(JSONB)
+
+
+class CandidateGrant(Base):
+    """One independently expiring candidate browser cookie."""
+
+    __tablename__ = "candidate_grants"
+
+    session_id: Mapped[uuid.UUID] = session_id_column()
+    digest: Mapped[str] = mapped_column(String, primary_key=True)
+    expires: Mapped[datetime] = mapped_column(DateTime(timezone=True))
