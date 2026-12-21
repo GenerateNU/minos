@@ -23,6 +23,18 @@ A signed-in Chief verifies the person separately, selects an active Interviewer 
 
 ## Who may do what
 
+Minos has two staff roles. The Data branch assigns them as follows.
+
+| Position | Minos access |
+| --- | --- |
+| Director, Data Chiefs and Product Chiefs | Chief |
+| Product Leads and Tech Leads who interview | Interviewer |
+| Members | No account |
+
+These positions guide allowlist choices. There are no plans for a separate
+Director role or branch-scoped permissions. In Staff, show one line below
+the role picker explaining what Interviewers and Chiefs can do.
+
 One FastAPI policy module checks the active account and current role on every request. Hide unavailable controls in the web app. Apply these rules to direct API calls too.
 
 | Action | Interviewer | Chief |
