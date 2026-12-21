@@ -1,5 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@latest/schema.json",
+  "entry": ["e2e/image.mjs"],
+  "ignoreBinaries": ["openssl"],
   "ignore": [
     "lib/utils.ts",
     "lib/api-types.ts"

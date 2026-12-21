@@ -9,6 +9,31 @@ permissions:
   contents: read
 
 jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check context exclusions and build production image
+        run: |
+          mkdir -p templates/private
+          touch templates/private/sentinel apps/api/app/.env apps/web/app/.env.production
+          docker build -t minos:smoke .
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - working-directory: apps/web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+      - run: python3 ops/smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: image-screenshots
+          path: apps/web/e2e/screenshots/image-*.png
+
   api:
     runs-on: ubuntu-latest
     defaults:
