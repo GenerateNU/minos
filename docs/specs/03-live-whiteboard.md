@@ -8,16 +8,23 @@ The interviewer or any Chief can revoke it. Replacement and revocation immediate
 close every candidate socket for that link, including idle tabs. Staff stay connected.
 
 Use a random secret with at least 256 bits of entropy, bound to one session.
-Store only its digest. Put the secret in the URL fragment, remove it from the
-address bar immediately and exchange it in a same-origin POST body for a
+Store only its digest. Put the secret in the URL fragment. An inline script
+removes the fragment before the app loads. Exchange it in a same-origin POST body for a
 session-scoped HttpOnly candidate cookie. Apply spec 07 cookie protections and
 Origin checks. Refresh works without the fragment. Every grant depends on the
 original link remaining valid. Never put secrets in paths, queries, logs or
 events. Use no-store and no-referrer. Give the same request-a-new-link message
 for missing, invalid, replaced, revoked and expired access.
 
-Submission ends the interview. Freeze all work immediately. For five minutes
-after submission the link can still show the final current part read only.
+The server expires the link 24 hours after creation and each cookie 12 hours
+after redemption. Redeeming a valid link again never extends an earlier
+cookie or the link itself. Check credentials before locking the session row
+and recheck under the lock before making changes.
+
+Submission ends the interview. Freeze all work immediately. For up to five
+minutes after submission the link can still show the final current part read
+only. The earliest applicable deadline wins. Reject a late edit and restore
+the saved state without disconnecting a viewer who still has access.
 Wrap up has no current part and shows a waiting or finished message only.
 At the deadline close candidate sockets and clear the view. Unlock invalidates
 the old link permanently. A new interview link requires an explicit action.
@@ -33,7 +40,10 @@ the old link permanently. A new interview link requires an explicit action.
   APP_ORIGIN on every socket before sending data. Apply the API policy in
   [spec 07](07-accounts-and-auth.md) at join and throughout the connection.
   Stop access on logout, expiry or loss of permission. Only the owner edits
-  as staff. Authorized staff can inspect saved work read only in the debrief.
+  as staff. The debrief fetches saved work once per page load for authorized
+  staff. It is read only and opens no live sockets.
+- Serve all candidate page resources, including Excalidraw fonts, from the
+  web origin. Loading and using the page makes no third-party requests.
 
 ## Boards and code
 
@@ -56,6 +66,7 @@ One FastAPI instance manages connections. Serialize changes per room and
 check access and session state before committing. Save accepted changes in
 Postgres before acknowledging or broadcasting. Delete all associated work
 and grants with the session. Keep content out of logs, errors and events.
+Hide SQL parameter values in database errors and logs.
 
 Show edits within about a second under normal conditions. On a dropped
 connection show reconnecting, pause editing and retry automatically with
@@ -73,7 +84,8 @@ well as the incoming batch.
 
 Validate every element before use, including starting scenes after filling
 in defaults. Require unique nonblank ids per batch, supported drawing types,
-valid integer versions and nonces, boolean deletion flags, finite geometry
+bounded integer versions, nonces, seeds, update times, font families,
+roundness types and segment indices, boolean deletion flags, finite geometry
 and well-formed nested points, text and bindings where applicable. Reject
 embedded content, external resources and unsupported fields. Reject the
 whole invalid update without saving or relaying any part. Show a clear error

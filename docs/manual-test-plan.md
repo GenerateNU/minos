@@ -135,6 +135,27 @@ in Git. Record failures with the role, step, expected result and actual result.
 
 ## Checks with extra fixtures
 
+- [ ] Before opening a fresh candidate link, block the app's external JavaScript
+  files in developer tools but allow inline scripts. The fragment disappears
+  even while the app cannot start. Unblock scripts and reopen the full link.
+  In Network, reload, draw and type board text. All requests, including font
+  requests, go to the Minos origin. Keep credentials out of any shared capture.
+- [ ] Leave an interview in progress. Open its link immediately in one profile
+  and an hour later in another. At hour 12 the first profile loses access while
+  the second still works. Reopen the link at hour 13. At hour 24 even that
+  newer cookie stops working and the link cannot be redeemed again.
+- [ ] Submit from the shelf while the candidate is typing. An edit arriving
+  after submission must leave the saved work unchanged. The guest still sees
+  the final work read only until access expires.
+- [ ] Open the scorecard directly in a fresh staff tab. In Network, expand,
+  collapse and reopen saved work. It loads once, has no editing controls
+  and opens no live room sockets. Ignore the development server's reload socket.
+- [ ] Have a spare Chief and a different interviewer each share an interview.
+  Demote the spare Chief. Their guest loses access and the original link fails.
+  Have them sign in again as Interviewer and issue a fresh link. Disable them
+  and verify the new link and open guest window also lose access. The other
+  interviewer's guest stays connected throughout.
+
 - [ ] With a synthetic template containing two whiteboard parts with different
   starting scenes, clear one board and switch between them. Refresh. Each
   starts with its own scene and the cleared one stays empty. With two editable
