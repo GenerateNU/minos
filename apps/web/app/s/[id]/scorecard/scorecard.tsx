@@ -4,10 +4,11 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { useChief } from "@/app/access";
-import { LinkControls, LiveCode } from "@/components/live";
-import { Board } from "@/components/board-loader";
+import { LinkControls } from "@/components/live";
+import { CodeView } from "@/components/code-view";
+import { SavedBoard } from "@/components/board-loader";
 import { Inline } from "@/components/inline";
-import { api, clock, roman, type InterviewSession } from "@/lib/api";
+import { api, clock, roman, type InterviewSession, type SavedRoom } from "@/lib/api";
 
 const DECISIONS = [
   { value: "strong", label: "Strong" },
@@ -19,10 +20,24 @@ export function ScorecardView() {
   const chief = useChief();
   const { id } = useParams<{ id: string }>();
   const [session, setSession] = useState<InterviewSession | null>(null);
+  const [work, setWork] = useState<SavedRoom[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api.session(id).then(setSession, (e: Error) => setError(e.message));
+    let active = true;
+    queueMicrotask(async () => {
+      if (!active) return;
+      try {
+        const [interview, saved] = await Promise.all([api.session(id), api.savedWork(id)]);
+        if (active) {
+          setSession(interview);
+          setWork(saved);
+        }
+      } catch (e) {
+        if (active) setError(e instanceof Error ? e.message : "Could not load scorecard.");
+      }
+    });
+    return () => { active = false; };
   }, [id]);
 
   if (!session) return <p className="p-8 font-plex">{error ?? "Loading…"}</p>;
@@ -63,14 +78,24 @@ export function ScorecardView() {
       <LinkControls id={id} create={false} />
       <hr className="my-6 border-ink" />
       {template.sections.map(part => {
-        const room = { id, part: part.id, readOnly: true };
-        const code = (part.materials ?? []).map((m, i) => m.editable && m.audience !== "interviewer" ?
-          <div key={i}>{m.label}<LiveCode room={room} material={m} index={i} /></div> : null);
+        const saved = (index: number) => work.find(room =>
+          room.section_id === part.id && room.material_index === index
+        )?.content;
+        const scene = saved(-1);
+        const code = (part.materials ?? []).map((m, i) => {
+          if (!m.editable || m.audience === "interviewer") return null;
+          const text = saved(i);
+          return <div key={i}>
+            {m.label}
+            <p className="font-plex text-xs py-2">Read only</p>
+            <CodeView label={m.label} fontSize={16} value={typeof text === "string" ? text : m.content ?? ""} />
+          </div>;
+        });
         if (part.type !== "whiteboard" && !code.some(Boolean)) return null;
         return <details key={part.id} className="my-4">
           <summary className="cursor-pointer">Saved work / {part.title}</summary>
           {code}
-          {part.type === "whiteboard" && <Board {...room} />}
+          {part.type === "whiteboard" && <SavedBoard elements={Array.isArray(scene) ? scene : []} />}
         </details>;
       })}
       {error && (

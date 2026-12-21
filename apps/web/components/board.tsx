@@ -23,6 +23,18 @@ import { useRoom, type Room } from "./live";
 type Message = { type: "scene" | "update"; elements: ExcalidrawElement[] };
 type RemoteElements = Parameters<typeof reconcileElements>[1];
 
+export function SavedBoard({ elements }: { elements: Record<string, unknown>[] }) {
+  return <>
+    <p className="font-plex text-xs py-2">Read only</p>
+    <div className="h-[520px] border border-rule">
+      <Excalidraw viewModeEnabled initialData={{
+        elements: restoreElements(elements as unknown as ExcalidrawElement[], null),
+        scrollToContent: true,
+      }} />
+    </div>
+  </>;
+}
+
 export default function Board(room: Room) {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
   const known = useRef(new Map<string, number>());

@@ -95,6 +95,10 @@ test("submit stays blocked until everything is in, then the scorecard adds up", 
   await expect(submit).toBeEnabled();
   await shot(page, "04-ready-to-submit");
 
+  let snapshots = 0;
+  page.on("request", request => {
+    if (request.url().endsWith("/work")) snapshots++;
+  });
   const rooms: string[] = [];
   page.on("websocket", socket => {
     if (socket.url().includes("/live/")) rooms.push(socket.url());
@@ -120,6 +124,8 @@ test("submit stays blocked until everything is in, then the scorecard adds up", 
   await page.getByText("Saved work / Sketch a seed shelf").click();
   await page.getByText("Saved work / Sketch a seed shelf").click();
   expect(rooms).toEqual([]);
+  expect(snapshots).toBe(1);
+  await shot(page, "saved-work");
 });
 
 test("candidate link follows the part, saves edits and revokes access", async ({ page, browser }) => {
@@ -150,6 +156,12 @@ test("candidate link follows the part, saves edits and revokes access", async ({
   await expect(page.locator(".cm-content").first()).toContainText("Fresh packet");
   const canvas = guest.locator("canvas.interactive");
   await expect(canvas).toBeVisible({ timeout: 60000 });
+  const loaded = await guest.evaluate(async () => {
+    const faces = await document.fonts.load("20px Excalifont", "Shelf");
+    return faces.length;
+  });
+  expect(loaded).toBeGreaterThan(0);
+  expect(requests.some(r => new URL(r).pathname.startsWith("/excalidraw/fonts/"))).toBe(true);
   await guest.keyboard.press("Escape");
   await canvas.click();
   await guest.keyboard.press("r");
