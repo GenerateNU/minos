@@ -86,6 +86,8 @@ class InterviewSessionRecord(Base):
     template_version: Mapped[int] = mapped_column(Integer)
     template_snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB)
     format: Mapped[str] = mapped_column(String)
+    candidate_link_digest: Mapped[str | None] = mapped_column(String)
+    candidate_cookie_digest: Mapped[str | None] = mapped_column(String)
     candidate_name: Mapped[str] = mapped_column(String)
     candidate_email: Mapped[str | None] = mapped_column(String)
     recording_url: Mapped[str | None] = mapped_column(String)
@@ -205,3 +207,21 @@ class Attempt(Base):
     nonce: Mapped[str]
     verifier: Mapped[str]
     expires: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class LiveRoom(Base):
+    """One board (-1) or code material per part of an interview."""
+
+    __tablename__ = "live_rooms"
+    __table_args__ = (
+        CheckConstraint(
+            "(material_index = -1 AND jsonb_typeof(content) = 'array') OR "
+            "(material_index >= 0 AND jsonb_typeof(content) = 'string')",
+            name="live_room_content",
+        ),
+    )
+
+    session_id: Mapped[uuid.UUID] = session_id_column()
+    section_id: Mapped[str] = mapped_column(String, primary_key=True)
+    material_index: Mapped[int] = mapped_column(Integer, primary_key=True)
+    content: Mapped[list[dict[str, Any]] | str] = mapped_column(JSONB)
