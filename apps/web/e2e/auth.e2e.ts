@@ -42,6 +42,12 @@ test("Chief sets the active cycle and approves a Google account without a link",
   await expect(page.getByRole("row").filter({hasText:"Spring 2027"})).toContainText("Active");
   await shot(page,"cycles");
   await button(page,"Staff").click();
+  const role = page.getByRole("combobox", { name: "Role" });
+  const help = "Interviewers run and review their own interviews. Chiefs can also review all interviews and manage staff and cycles.";
+  await expect(role.getByRole("option")).toHaveText(["Interviewer", "Chief"]);
+  await expect(page.getByText(help, { exact: true })).toBeVisible();
+  await expect(role).toHaveAccessibleDescription(help);
+  await shot(page, "staff-roles");
   const email="alex@example.org";
   await page.getByLabel("Google email").fill("Alex@example.org");
   await button(page,"Add to allowlist").click();
