@@ -8,6 +8,7 @@ cpSync("node_modules/@excalidraw/excalidraw/dist/prod/fonts", "public/excalidraw
 });
 
 const nextConfig: NextConfig = {
+  output: "standalone",
   // Agent instructions live in the root AGENTS.md, not a generated one here.
   agentRules: false,
   logging: { incomingRequests: false },
