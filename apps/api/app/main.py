@@ -1,26 +1,42 @@
+import logging
 import os
+from collections.abc import Awaitable, Callable
 from typing import Literal
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from app import auth, policy
 from app.sessions import router as sessions_router
 
-app = FastAPI(title="Minos API")
-app.include_router(sessions_router)
-
-# The web app's origins. Local default until hosting is decided (see ROADMAP).
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=os.environ.get(
-        "WEB_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"
-    ).split(","),
-    allow_methods=["GET", "POST", "PUT"],
-    allow_headers=["content-type"],
+app = FastAPI(
+    title="Minos API",
+    dependencies=[Depends(policy.write_origin)],
+    # FastAPI also hides Swagger and ReDoc when the schema URL is disabled.
+    openapi_url="/openapi.json" if os.getenv("MINOS_ENV") == "local" else None,
 )
+app.include_router(sessions_router)
+app.include_router(auth.router)
+
+
+class HideCallback(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        return "/auth/google/callback" not in record.getMessage()
+
+
+logging.getLogger("uvicorn.access").addFilter(HideCallback())
+
+
+@app.middleware("http")
+async def private(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
 
 
 @app.exception_handler(RequestValidationError)

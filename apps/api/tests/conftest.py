@@ -24,3 +24,8 @@ def pytest_configure(config: pytest.Config) -> None:
             "local Docker database. Unset it or point it at localhost:5433."
         )
     os.environ["DATABASE_URL"] = url
+    os.environ.update(
+        APP_ORIGIN="http://localhost:3000",
+        GOOGLE_CLIENT_ID="test-client",
+        GOOGLE_CLIENT_SECRET="test-secret",
+    )

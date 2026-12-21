@@ -15,18 +15,26 @@ export type CandidateView = Schemas["CandidateView"];
 type NewSession = Schemas["NewSession"];
 type Decision = Schemas["DecisionIn"];
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+const API = "/api";
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+export class ApiError extends Error {
+  constructor(readonly status: number, readonly detail: string, operation: string) {
+    super(`${operation} failed: ${detail}`);
+  }
+}
+
+export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const response = await fetch(`${API}${path}`, {
     method,
     headers: body === undefined ? undefined : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  if (response.status === 401 && path !== "/auth/me") window.location.replace("/");
   if (!response.ok) {
+    if (response.status === 401 && path === "/auth/me") return null as T;
     const { detail } = (await response.json().catch(() => ({}))) as { detail?: unknown };
     const reason = typeof detail === "string" ? detail : `${response.status}`;
-    throw new Error(`${method} ${path} failed: ${reason}`);
+    throw new ApiError(response.status, reason, `${method} ${path}`);
   }
   return (await response.json()) as T;
 }

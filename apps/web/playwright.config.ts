@@ -21,10 +21,10 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: `uv run python -m app.e2e_setup && uv run python -m uvicorn app.main:app --host 127.0.0.1 --port ${API_PORT}`,
+      command: `uv run python -m app.e2e_setup && uv run python -m uvicorn e2e_app:app --host 127.0.0.1 --port ${API_PORT}`,
       cwd: "../api",
       url: `http://127.0.0.1:${API_PORT}/health`,
-      env: { DATABASE_URL: E2E_DATABASE_URL, WEB_ORIGINS: `http://127.0.0.1:${WEB_PORT}` },
+      env: { DATABASE_URL: E2E_DATABASE_URL, GOOGLE_CLIENT_ID: "test-client", GOOGLE_CLIENT_SECRET: "test-secret", APP_ORIGIN: `http://127.0.0.1:${WEB_PORT}` },
       reuseExistingServer: false,
       timeout: 120_000,
     },
@@ -32,7 +32,7 @@ export default defineConfig({
       // Its own build folder, so it never clashes with `pnpm dev`.
       command: `npx next dev --port ${WEB_PORT}`,
       url: `http://127.0.0.1:${WEB_PORT}`,
-      env: { NEXT_PUBLIC_API_URL: `http://127.0.0.1:${API_PORT}`, NEXT_DIST_DIR: ".next-e2e" },
+      env: { API_URL: `http://127.0.0.1:${API_PORT}`, NEXT_DIST_DIR: ".next-e2e" },
       reuseExistingServer: false,
       timeout: 120_000,
     },

@@ -11,9 +11,12 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Identity,
+    Index,
     Integer,
     String,
+    false,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -38,6 +41,12 @@ class CycleRecord(Base):
     """An interview cycle, for example Spring 2027. Holds no candidate data."""
 
     __tablename__ = "cycles"
+    __table_args__ = (
+        Index(
+            "one_active_cycle", "active", unique=True, postgresql_where=text("active")
+        ),
+    )
+    active: Mapped[bool] = mapped_column(server_default=false())
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String, unique=True)
@@ -55,6 +64,7 @@ class InterviewSessionRecord(Base):
     """One interview of one candidate, with its template snapshot."""
 
     __tablename__ = "interview_sessions"
+    interviewer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"))
     __table_args__ = (
         ForeignKeyConstraint(
             ["template_id", "template_version"],
@@ -150,6 +160,7 @@ class EventRecord(Base):
     """Something that happened in a session. Data holds ids and numbers only."""
 
     __tablename__ = "session_events"
+    actor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"))
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     session_id: Mapped[uuid.UUID] = mapped_column(
@@ -159,3 +170,38 @@ class EventRecord(Base):
     section_id: Mapped[str | None] = mapped_column(String)
     data: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Account(Base):
+    __tablename__ = "accounts"
+    __table_args__ = (CheckConstraint("role in ('Chief','Interviewer')"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    email: Mapped[str] = mapped_column(unique=True)
+    subject: Mapped[str] = mapped_column(unique=True)
+    role: Mapped[str]
+    active: Mapped[bool] = mapped_column(default=True)
+
+
+class PendingStaff(Base):
+    __tablename__ = "pending_staff"
+    __table_args__ = (CheckConstraint("role in ('Chief','Interviewer')"),)
+    email: Mapped[str] = mapped_column(primary_key=True)
+    role: Mapped[str]
+    expires: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Credential(Base):
+    __tablename__ = "credentials"
+    digest: Mapped[str] = mapped_column(primary_key=True)
+    kind: Mapped[str]
+    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"))
+    expires: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Attempt(Base):
+    __tablename__ = "oauth_attempts"
+    state: Mapped[str] = mapped_column(primary_key=True)
+    browser: Mapped[str]
+    nonce: Mapped[str]
+    verifier: Mapped[str]
+    expires: Mapped[datetime] = mapped_column(DateTime(timezone=True))

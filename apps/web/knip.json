@@ -6,7 +6,6 @@
   ],
   "ignoreDependencies": [
     "class-variance-authority",
-    "cn",
-    "lucide-react"
+    "cn"
   ]
 }

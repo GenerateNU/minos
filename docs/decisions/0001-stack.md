@@ -24,5 +24,5 @@ Minos is built and maintained by student leaders who rotate every semester. The 
 
 ## Open
 
-- Sign in: no outside provider in v1. Accounts come from invite links (see [spec 00](../specs/00-scope.md)).
+- Sign-in decision superseded by [0004](0004-google-sign-in.md).
 - API hosting: must support WebSockets and not sleep during an interview.

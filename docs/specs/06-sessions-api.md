@@ -1,12 +1,12 @@
 # Spec 06: sessions API
 
-How the console, scorecard and candidate view talk to the API. Scoring rules are in [spec 02](02-scoring-and-visibility.md). Sign-in and who may call what arrive with accounts; until then the API is local only and never deployed.
+How the console, scorecard and candidate view talk to the API. Scoring rules are in [spec 02](02-scoring-and-visibility.md). Staff access and ownership follow [spec 07](07-accounts-and-auth.md).
 
 ## Data
 
 Postgres tables, one migration:
 
-- `cycles`: id, name (unique), created_at. No candidate data.
+- `cycles`: id, name (unique), active, created_at. No candidate data.
 - `interview_sessions`: id, cycle, template id and version, template snapshot, format, candidate name and optional email, recording link, current part, strengths, status (`in_progress` or `submitted`), submitted_at, decision and rationale, decided_at, created_at.
 - `scores`: one row per session and criterion, with level (empty until picked) and evidence.
 - `session_red_flags`: one row per raised flag, with an optional note. Lowering the flag deletes the row; the event log keeps the history.
@@ -18,7 +18,8 @@ Every table that holds candidate data is the session or points at it with `ON DE
 
 ## Endpoints
 
-- `GET /cycles`, `POST /cycles` (name).
+- `GET /cycles` includes the active flag. Only Chiefs can create a cycle with `POST /cycles` (name) or set the active cycle with `PUT /cycles/{cycle_id}/active`. There is at most one active cycle.
+- `GET /sessions` returns visible session summaries, newest first. Each has id, cycle id, candidate name, interviewer email, status and whether a decision is needed. The API filters by role before returning data. A submitted session without a decision needs a decision. Exclude evidence, notes, scores and candidate email.
 - `GET /templates`: id, version and name of each imported template.
 - `POST /sessions`: cycle, template id and version, format, candidate name, optional email. Snapshots the template and starts the first part.
 - `GET /sessions/{id}`: the interviewer view. The snapshot, every score, flag, note and hint used, strengths, recording link, status, decision, seconds per part, and the totals (total, maximum, number scored, needs discussion, what is missing by part).
@@ -30,6 +31,10 @@ Every table that holds candidate data is the session or points at it with `ON DE
 - `POST /sessions/{id}/submit`, `POST /sessions/{id}/unlock`, `PUT /sessions/{id}/decision`.
 - `GET /sessions/{id}/candidate`: the candidate view (see below).
 
+## Active cycle
+
+The first cycle becomes active automatically. When upgrading, the newest existing cycle becomes active. Creating another cycle leaves the active cycle unchanged. Switching it never moves an interview. Chiefs see all interviews in the active cycle on home. Interviewers see their own across all cycles. A Chief can still open any interview by id.
+
 ## Errors
 
 - 404 for an unknown session, template or version.
@@ -39,7 +44,7 @@ Every table that holds candidate data is the session or points at it with `ON DE
 
 ## Candidate view
 
-Only the current part's id, title, type and prompt, and its materials marked `candidate` or `both`, each with its position in the part. Never the interviewer note, hints, follow-ups, criteria, red flags, scores, notes, strengths, the candidate's name or email, or interviewer-only materials. Until candidate links exist it is reached by session id, which is why this API stays local.
+Only the current part's id, title, type and prompt, and its materials marked `candidate` or `both`, each with its position in the part. Never the interviewer note, hints, follow-ups, criteria, red flags, scores, notes, strengths, the candidate's name or email, or interviewer-only materials. Until candidate links exist only authorized staff may preview it.
 
 ## Client
 

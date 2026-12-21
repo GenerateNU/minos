@@ -91,7 +91,7 @@ export function Console() {
   if (!session || !drafts) return <p className="p-8 font-plex">Loading…</p>;
 
   const { template } = session;
-  const locked = session.status === "submitted";
+  const locked = !session.can_edit || session.status === "submitted";
   const sections = template.sections;
   const section = sections.find((s) => s.id === step);
   const spent = (sectionId: string) =>
@@ -203,7 +203,7 @@ export function Console() {
         <main className="min-h-0 overflow-auto px-10 pt-8 pb-16">
           {locked && (
             <p className="mb-6 border-2 border-ink px-4 py-3">
-              Submitted and locked.{" "}
+              {session.status === "submitted" ? "Submitted and locked." : "Read only."}{" "}
               <a href={`/s/${id}/scorecard`} className="underline">
                 Open the scorecard
               </a>

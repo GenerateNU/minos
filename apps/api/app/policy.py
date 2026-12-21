@@ -1,0 +1,119 @@
+"""Staff access rules shared by all API routes."""
+
+import os
+import uuid
+from datetime import datetime
+from hashlib import sha256
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, Request
+from sqlalchemy import ColumnElement, select, text
+from sqlalchemy.orm import Session
+
+from app.clock import now
+from app.db import get_db
+from app.tables import Account, Credential, InterviewSessionRecord
+
+Db = Annotated[Session, Depends(get_db)]
+Now = Annotated[datetime, Depends(now)]
+
+
+def origin() -> str:
+    return os.environ["APP_ORIGIN"]
+
+
+def digest(value: str) -> str:
+    return sha256(value.encode()).hexdigest()
+
+
+def write_origin(request: Request) -> None:
+    if (
+        request.method not in {"GET", "HEAD"}
+        and request.headers.get("origin") != origin()
+    ):
+        raise HTTPException(403, "Invalid origin")
+
+
+def serialize(db: Session) -> None:
+    # Staff membership changes are rare. Take the same lock before counting
+    # Chiefs, replacing links or enrolling accounts, even on an empty database.
+    db.execute(text("SELECT pg_advisory_xact_lock(731009)"))
+
+
+def current(request: Request, db: Db, at: Now) -> Account:
+    account = db.scalar(
+        select(Account)
+        .join(Credential)
+        .where(
+            Credential.digest == digest(request.cookies.get("minos", "")),
+            Credential.kind == "session",
+            Credential.expires > at,
+            Account.active,
+        )
+    )
+    if account is None:
+        raise HTTPException(401, "Sign in required")
+    db.info["actor"] = account
+    return account
+
+
+User = Annotated[Account, Depends(current)]
+
+
+def chief(user: User) -> None:
+    if user.role != "Chief":
+        raise HTTPException(403, "Chief required")
+
+
+def staff_change(db: Db, user: User) -> None:
+    serialize(db)
+    db.refresh(user)
+    if not user.active:
+        raise HTTPException(401, "Sign in required")
+    chief(user)
+
+
+def can_remove(db: Session, target: Account) -> None:
+    if (
+        target.active
+        and target.role == "Chief"
+        and not db.scalar(
+            select(Account).where(
+                Account.active, Account.role == "Chief", Account.id != target.id
+            )
+        )
+    ):
+        raise HTTPException(409, "Keep at least one active Chief")
+
+
+def fallback_role(target: Account, *, server: bool) -> None:
+    if not target.active or target.role != ("Chief" if server else "Interviewer"):
+        raise HTTPException(403, "Unavailable for this account")
+
+
+def overview_filter(user: Account) -> ColumnElement[bool]:
+    from app.tables import CycleRecord
+
+    if user.role == "Chief":
+        return InterviewSessionRecord.cycle_id.in_(
+            select(CycleRecord.id).where(CycleRecord.active)
+        )
+    return InterviewSessionRecord.interviewer_id == user.id
+
+
+def session_access(request: Request, db: Db, user: User) -> None:
+    if "session_id" not in request.path_params:
+        return
+    try:
+        sid = uuid.UUID(request.path_params["session_id"])
+    except ValueError:
+        raise HTTPException(404, "No such session") from None
+    item = db.get(InterviewSessionRecord, sid)
+    if not item or (item.interviewer_id != user.id and user.role != "Chief"):
+        raise HTTPException(404, "No such session")
+    db.info["owner_id"] = item.interviewer_id
+
+
+def owner(db: Db, user: User) -> None:
+    if db.info["owner_id"] != user.id:
+        raise HTTPException(403, "Only the interviewer can edit")

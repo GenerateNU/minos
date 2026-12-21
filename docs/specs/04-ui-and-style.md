@@ -39,6 +39,13 @@ Confirm before adding fonts.
 
 Scores are shown as Roman numerals I, II, III with the label (Not yet, Meets, Strong). The anchor text for the selected level is always visible beside the score.
 
+## Home
+
+- Show the signed-in account and role. Chiefs have Sessions, Cycles and Staff tabs. Sessions opens first and shows the active cycle, with candidate, interviewer, status and whether a decision is needed. Open submitted interviews in the scorecard and in-progress interviews in the console.
+- Cycles lets a Chief create a cycle or make one active. Staff shows pending emails and roles, allows adding and removing entries, and keeps enrolled staff management and one-time outage links separate from enrollment.
+- Interviewers see their own sessions and Start interview. Hide staff and cycle administration.
+- Start interview defaults to the active cycle. Only existing cycles are options. If there are none, direct Chiefs to Cycles and ask Interviewers to contact a Chief.
+
 ## Interviewer console: pillar and tray
 
 - A vertical pillar on the left lists sections as Roman numeral chapters with planned versus actual minutes.
