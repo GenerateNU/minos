@@ -118,16 +118,28 @@ Check the health URL and the release checks after each rollout.
 
 ## Roll back
 
-Stop automatic deployments. Record the failing and
-last good commit, current database revision and configuration without
-secret values. Verify the previous image understands the current schema.
-If its Alembic history lacks the installed revision, deploy a reviewed
-revert of the application changes that keeps the migration history instead.
-Otherwise select the last successful deploy in Render Events and roll back.
-Check health, Google sign-in and saved work. A code rollback does not
-restore the database. For data damage, stop writes, restore to a separate
-Neon branch, compare recent changes and obtain approval before switching.
-Do not run a blind downgrade. Resume automatic deploys only after main is fixed.
+1. Pause interviews and turn off automatic deploys. Record the live commit,
+   configuration without secrets and the database revision from
+   `SELECT version_num FROM alembic_version;`. Confirm a usable restore point.
+2. Choose a known good release. From the repo root, replace `v0.1.0` with its
+   tag and run `git fetch origin --tags` then `git rev-parse "refs/tags/v0.1.0^{commit}"`.
+   Match the full SHA to the successful Render deploy for that release.
+3. Compare the installed revision with the tag's Alembic head. **If a newer
+   migration ran, do not start the old image.** Its startup upgrade may fail
+   on an unknown revision. Keep the migration history and current schema.
+   Revert the application changes in a reviewed PR, adapting the old code
+   to the new schema as needed. Test against that revision in Docker and
+   deploy the passing fix. If the revision is unclear, investigate before deploying.
+4. If revisions match and the old app supports the current data and settings,
+   open `generate-minos` in Render. Under [Manual Deploy](https://render.com/docs/deploys#deploying-a-specific-commit)
+   choose Deploy a specific commit and select the SHA from step 2.
+5. Confirm the live SHA matches the chosen tag or reviewed fix. Check
+   `/api/health`, Google sign-in, saved work and a new demo edit. Restore
+   After CI Checks Pass only once main is fixed, then verify the live SHA again.
+
+Rolling back code leaves the database in place. For data damage, stop writes,
+restore to a separate Neon branch, compare recent changes and obtain approval
+before switching. Never run a blind downgrade.
 
 ## Rotate secrets
 

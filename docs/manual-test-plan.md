@@ -220,3 +220,13 @@ the normal controls cannot send.
   exchange another edit. Never record private prompts or links.
 - [ ] Confirm automatic deploys are off before interviews.
   After the week verify CI passes before restoring After CI Checks Pass.
+
+## v0.1.0 release docs
+
+- [ ] Open the [README](../README.md). Check both seed library screenshots,
+  follow the specs and deploy links and try the setup on a fresh local database.
+- [ ] Walk through [rollback](ops/deploy.md#roll-back) without deploying.
+  Check that a newer migration leads to a reviewed fix that keeps the schema.
+- [ ] After merge, compare the full main and live Render SHAs before tagging.
+  Check the tag resolves to that commit and the draft text matches the
+  [changelog](../CHANGELOG.md). Leave the pre-release unpublished.
