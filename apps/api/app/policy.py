@@ -2,13 +2,15 @@
 
 import os
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from hashlib import sha256
+from secrets import compare_digest
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import ColumnElement, select, text
 from sqlalchemy.orm import Session
+from starlette.requests import HTTPConnection
 
 from app.clock import now
 from app.db import get_db
@@ -26,9 +28,9 @@ def digest(value: str) -> str:
     return sha256(value.encode()).hexdigest()
 
 
-def write_origin(request: Request) -> None:
+def write_origin(request: HTTPConnection) -> None:
     if (
-        request.method not in {"GET", "HEAD"}
+        request.scope.get("method") not in {"GET", "HEAD"}
         and request.headers.get("origin") != origin()
     ):
         raise HTTPException(403, "Invalid origin")
@@ -40,7 +42,7 @@ def serialize(db: Session) -> None:
     db.execute(text("SELECT pg_advisory_xact_lock(731009)"))
 
 
-def current(request: Request, db: Db, at: Now) -> Account:
+def current(request: HTTPConnection, db: Db, at: Now) -> Account:
     account = db.scalar(
         select(Account)
         .join(Credential)
@@ -117,3 +119,25 @@ def session_access(request: Request, db: Db, user: User) -> None:
 def owner(db: Db, user: User) -> None:
     if db.info["owner_id"] != user.id:
         raise HTTPException(403, "Only the interviewer can edit")
+
+
+def candidate_access(
+    db: Session, sid: uuid.UUID, at: datetime, value: str, *, redeem: bool = False
+) -> InterviewSessionRecord:
+    item = db.get(
+        InterviewSessionRecord, sid, with_for_update=True, populate_existing=True
+    )
+    if item is not None:
+        expected = (
+            item.candidate_link_digest if redeem else item.candidate_cookie_digest
+        )
+        if (
+            expected
+            and compare_digest(expected, digest(value))
+            and (
+                item.submitted_at is None
+                or at < item.submitted_at + timedelta(minutes=5)
+            )
+        ):
+            return item
+    raise HTTPException(401, "Ask the interviewer for a new link.")

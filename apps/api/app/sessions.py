@@ -6,16 +6,17 @@ Error messages name ids and fields only, never what was typed, so candidate
 text never comes back in an error or reaches a log.
 """
 
+import secrets
 import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, field_validator
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app import policy, scoring
+from app import auth, policy, scoring
 from app.clock import now
 from app.db import get_db
 from app.tables import (
@@ -260,7 +261,7 @@ def editable(db: Session, session_id: uuid.UUID) -> InterviewSessionRecord:
     Raises:
         HTTPException: 409 if it has been submitted.
     """
-    found = find(db, session_id)
+    found = locked_session(db, session_id)
     if found.status == "submitted":
         raise HTTPException(409, "This session is submitted. A Chief can unlock it.")
     return found
@@ -672,10 +673,11 @@ def submit(session_id: uuid.UUID, db: Db, at: Now) -> InterviewSession:
 
 @router.post("/sessions/{session_id}/unlock", dependencies=[Depends(policy.chief)])
 def unlock(session_id: uuid.UUID, db: Db, at: Now) -> InterviewSession:
-    found = find(db, session_id)
+    found = locked_session(db, session_id)
     if found.status != "submitted":
         raise HTTPException(409, "Only a submitted session can be unlocked")
     record(db, found, "score_unlocked", at, cleared_decision=found.decision is not None)
+    found.candidate_link_digest = found.candidate_cookie_digest = None
     found.status, found.submitted_at = "in_progress", None
     found.decision = found.decision_rationale = found.decided_at = None
     return saved(db, found, at)
@@ -685,7 +687,7 @@ def unlock(session_id: uuid.UUID, db: Db, at: Now) -> InterviewSession:
 def set_decision(
     session_id: uuid.UUID, body: DecisionIn, db: Db, at: Now
 ) -> InterviewSession:
-    found = find(db, session_id)
+    found = locked_session(db, session_id)
     if found.status != "submitted":
         raise HTTPException(409, "A decision needs a submitted session")
     found.decision, found.decision_rationale, found.decided_at = (
@@ -716,3 +718,60 @@ def candidate_view(session_id: uuid.UUID, db: Db) -> CandidateView:
             ],
         )
     )
+
+
+def locked_session(db: Session, session_id: uuid.UUID) -> InterviewSessionRecord:
+    item = find(db, session_id)
+    db.refresh(item, with_for_update=True)
+    return item
+
+
+@router.post(
+    "/sessions/{session_id}/candidate-link", dependencies=[Depends(policy.owner)]
+)
+def issue_link(session_id: uuid.UUID, db: Db) -> auth.Link:
+    item = editable(db, session_id)
+    token = secrets.token_urlsafe(32)
+    item.candidate_link_digest = policy.digest(token)
+    item.candidate_cookie_digest = None
+    db.commit()
+    return auth.Link(url=f"{policy.origin()}/c/{session_id}#{token}")
+
+
+@router.delete("/sessions/{session_id}/candidate-link")
+def revoke_link(session_id: uuid.UUID, db: Db) -> None:
+    # session_access already restricts this to the owner and Chiefs.
+    item = locked_session(db, session_id)
+    item.candidate_link_digest = item.candidate_cookie_digest = None
+    db.commit()
+
+
+guest = APIRouter()
+
+
+class CandidateToken(BaseModel):
+    token: str
+
+
+@guest.post("/candidate/{session_id}")
+def redeem_link(
+    session_id: uuid.UUID, body: CandidateToken, db: Db, at: Now, response: Response
+) -> CandidateView:
+    item = policy.candidate_access(db, session_id, at, body.token, redeem=True)
+    # Every tab derives the same grant. A new link invalidates all of them.
+    grant = policy.digest("candidate:" + body.token)
+    item.candidate_cookie_digest = policy.digest(grant)
+    view = candidate_view(session_id, db)
+    db.commit()
+    auth.cookie(response, f"candidate_{session_id}", grant, 43200)
+    return view
+
+
+@guest.get("/candidate/{session_id}")
+def read_candidate(
+    session_id: uuid.UUID, request: Request, db: Db, at: Now
+) -> CandidateView:
+    policy.candidate_access(
+        db, session_id, at, request.cookies.get(f"candidate_{session_id}", "")
+    )
+    return candidate_view(session_id, db)
