@@ -32,12 +32,12 @@ Order: finish template validation, then a throwaway spike of the whiteboard rela
 
 ## PR 5 plan: account and deployment checks
 
+Carry forward the independent review of [PR 12](https://github.com/GenerateNU/minos/pull/12). Keep the checks already covered in PR 12 when extending these flows.
+
 ### Live work follow-up
 
 - Check references between board elements, including missing targets.
 - Revisit the 400 ms polling design. Measure database load and sync delay with multiple rooms before choosing a replacement.
-
-Carry forward the independent review of [PR 12](https://github.com/GenerateNU/minos/pull/12). Keep the checks already covered in PR 12 when extending these flows.
 
 ### Chief recovery
 

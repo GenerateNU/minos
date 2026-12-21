@@ -133,7 +133,7 @@ in Git. Record failures with the role, step, expected result and actual result.
   grace period. Guest access ends immediately and that link stays invalid.
   Resubmit and check the revised evidence and **Needs decision**.
 
-## Checks with extra fixtures
+## Candidate access and debrief review
 
 - [ ] Before opening a fresh candidate link, block the app's external JavaScript
   files in developer tools but allow inline scripts. The fragment disappears
@@ -154,7 +154,11 @@ in Git. Record failures with the role, step, expected result and actual result.
   Demote the spare Chief. Their guest loses access and the original link fails.
   Have them sign in again as Interviewer and issue a fresh link. Disable them
   and verify the new link and open guest window also lose access. The other
-  interviewer's guest stays connected throughout.
+  interviewer's guest stays connected throughout. The spare account must sign
+  in again after demotion and cannot sign in after disablement. The original
+  Chief has no self-disable or self-demote control.
+
+## Checks with extra fixtures
 
 - [ ] With a synthetic template containing two whiteboard parts with different
   starting scenes, clear one board and switch between them. Refresh. Each
@@ -162,8 +166,15 @@ in Git. Record failures with the role, step, expected result and actual result.
   snippets, edit and reset one. The other stays unchanged.
 - [ ] With an expired pending approval, check **Expired**, failed sign-in and
   **Re-add**. A new expiry appears and enrollment works.
-- [ ] With a spare disposable Chief, use **Demote** from the original Chief's
-  Staff tab. Refresh the spare account's browser. It must sign in again and
-  now sees only Interviewer controls. **Disable** that spare account and
-  verify sign-in fails. The original Chief has no self-disable or self-demote
-  control. Leave the original Chief active.
+
+## API checks behind the browser flow
+
+Use Docker `TEST_DATABASE_URL` in apps/api. These checks exercise cases that
+the normal controls cannot send.
+
+- [ ] Run `uv run pytest tests/test_sessions.py -k "socket_scope or never_lock or database_errors_hide"`.
+  Confirm missing and foreign origins, a cookie from another interview, the
+  wrong part and staff-only materials all fail before any room data arrives.
+  Invalid credentials must not lock a session. SQL parameter values stay hidden.
+- [ ] Run `uv run pytest tests/test_board.py -k integers_are_bounded`. Confirm
+  all five oversized integer cases fail validation without changing the scene.
