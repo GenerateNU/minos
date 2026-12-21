@@ -35,7 +35,12 @@ One FastAPI policy module checks the active account and current role on every re
 
 Spec 02 locks and spec 06 validation still apply. Filter any session list before counting or returning results. No login gives 401 for staff data. Another interviewer's session looks missing (404), including on writes. A prohibited action on visible data gives 403. Check access before returning session details or validation clues. Health and sign-in entry points stay public.
 
-Until spec 03 links exist, GET /sessions/{id}/candidate is a staff preview under the same read rule. Keep the restricted spec 06 response even for Chiefs. A session id alone never grants access. Candidate links will never sign staff in, and staff links cannot serve as board tokens.
+GET /sessions/{id}/candidate is a staff preview under the same read rule. Keep the restricted spec 06 response even for Chiefs. A session id alone never grants access. Candidate links never sign staff in, and staff links cannot serve as board tokens.
+
+Disabling or demoting a staff member invalidates every candidate link and cookie
+on sessions they own, including submitted sessions in the grace period. Close
+those candidate sockets. Keep the saved work and leave other interviewers'
+sessions alone. A demoted owner who signs in again must issue a new link.
 
 ## Ownership and history
 

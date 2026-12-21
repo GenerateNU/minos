@@ -19,6 +19,11 @@ export const post = <T,>(path: string, data?: object) => call<T>("POST", "/auth/
 
 export function Access({ children }: { children: ReactNode }) {
   const segment = useSelectedLayoutSegment();
+  if (segment === "c" || segment === "preview") return children;
+  return <StaffAccess>{children}</StaffAccess>;
+}
+
+function StaffAccess({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<Person | null>();
   const [error, setError] = useState("");
   const [login, setLogin] = useState("");
@@ -104,8 +109,6 @@ export function Access({ children }: { children: ReactNode }) {
       {error && <p role="alert" className="mt-5 text-clay">{error}</p>}
     </main>
   );
-  // The candidate preview may be screen-shared. Keep staff details out.
-  if (segment === "c") return children;
 
   return <Account.Provider value={user}>
     <header className="flex flex-wrap items-center gap-x-5 border-b border-rule px-6 md:px-[6vw] py-2 text-sm">

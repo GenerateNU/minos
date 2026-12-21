@@ -34,6 +34,11 @@ Order: finish template validation, then a throwaway spike of the whiteboard rela
 
 Carry forward the independent review of [PR 12](https://github.com/GenerateNU/minos/pull/12). Keep the checks already covered in PR 12 when extending these flows.
 
+### Live work follow-up
+
+- Check references between board elements, including missing targets.
+- Revisit the 400 ms polling design. Measure database load and sync delay with multiple rooms before choosing a replacement.
+
 ### Chief recovery
 
 - Exercise `accounts.issue` for an Interviewer (refused), a disabled Chief and an unknown email (both 404). Check that the web fallback refuses another Chief as well as the caller.

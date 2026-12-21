@@ -5,6 +5,7 @@ One or two plain sentences on what this PR does.
 The reason, with a link to the spec, decision or roadmap item.
 
 ## How to check
+- Add this PR's checks to `docs/manual-test-plan.md` and link the relevant sections here.
 - Commands to run or steps to click through.
 - Screenshots for any UI change (Playwright). For live or interactive features, what to record for a short clip.
 

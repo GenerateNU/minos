@@ -1,0 +1,4 @@
+/* Keep the private library out of shared work. */
+.excalidraw .sidebar-trigger__label-element {
+  display: none;
+}

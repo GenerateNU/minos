@@ -122,7 +122,7 @@ def main(args: list[str]) -> int:
         print(f"Folder not found: {folder}", file=sys.stderr)
         return 2
 
-    engine = create_engine(database_url())
+    engine = create_engine(database_url(), hide_parameters=True)
     try:
         with Session(engine) as session:
             report = import_templates(folder, session)

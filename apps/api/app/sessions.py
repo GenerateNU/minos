@@ -6,24 +6,27 @@ Error messages name ids and fields only, never what was typed, so candidate
 text never comes back in an error or reaches a log.
 """
 
+import secrets
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, field_validator
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app import policy, scoring
+from app import auth, board, policy, scoring
 from app.clock import now
 from app.db import get_db
 from app.tables import (
     Account,
+    CandidateGrant,
     CycleRecord,
     EventRecord,
     HintUsedRecord,
     InterviewSessionRecord,
+    LiveRoom,
     RedFlagRecord,
     ScoreRecord,
     SectionNoteRecord,
@@ -260,7 +263,7 @@ def editable(db: Session, session_id: uuid.UUID) -> InterviewSessionRecord:
     Raises:
         HTTPException: 409 if it has been submitted.
     """
-    found = find(db, session_id)
+    found = locked_session(db, session_id)
     if found.status == "submitted":
         raise HTTPException(409, "This session is submitted. A Chief can unlock it.")
     return found
@@ -531,6 +534,20 @@ def create_session(body: NewSession, db: Db, at: Now) -> InterviewSession:
     )
     db.add(found)
     db.flush()
+    for part in template.sections:
+        if part.type == "whiteboard":
+            try:
+                scene = board.starting_scene(part.starting_scene)
+            except ValueError:
+                raise HTTPException(422, "Invalid starting scene") from None
+            db.add(
+                LiveRoom(
+                    session_id=found.id,
+                    section_id=part.id,
+                    material_index=-1,
+                    content=scene,
+                )
+            )
     move_to(db, found, template.sections[0].id, at)
     return saved(db, found, at)
 
@@ -664,18 +681,20 @@ def submit(session_id: uuid.UUID, db: Db, at: Now) -> InterviewSession:
             422,
             "Submit needs: " + "; ".join(", ".join(m.items) for m in view.missing),
         )
+    last = found.current_section_id
     move_to(db, found, None, at)
     found.status, found.submitted_at = "submitted", at
-    record(db, found, "score_submitted", at)
+    record(db, found, "score_submitted", at, last)
     return saved(db, found, at)
 
 
 @router.post("/sessions/{session_id}/unlock", dependencies=[Depends(policy.chief)])
 def unlock(session_id: uuid.UUID, db: Db, at: Now) -> InterviewSession:
-    found = find(db, session_id)
+    found = locked_session(db, session_id)
     if found.status != "submitted":
         raise HTTPException(409, "Only a submitted session can be unlocked")
     record(db, found, "score_unlocked", at, cleared_decision=found.decision is not None)
+    policy.clear_link(db, found)
     found.status, found.submitted_at = "in_progress", None
     found.decision = found.decision_rationale = found.decided_at = None
     return saved(db, found, at)
@@ -685,7 +704,7 @@ def unlock(session_id: uuid.UUID, db: Db, at: Now) -> InterviewSession:
 def set_decision(
     session_id: uuid.UUID, body: DecisionIn, db: Db, at: Now
 ) -> InterviewSession:
-    found = find(db, session_id)
+    found = locked_session(db, session_id)
     if found.status != "submitted":
         raise HTTPException(409, "A decision needs a submitted session")
     found.decision, found.decision_rationale, found.decided_at = (
@@ -700,9 +719,10 @@ def set_decision(
 @router.get("/sessions/{session_id}/candidate")
 def candidate_view(session_id: uuid.UUID, db: Db) -> CandidateView:
     found = find(db, session_id)
-    if found.current_section_id is None:
+    part = policy.shared_part(db, found)
+    if part is None:
         return CandidateView(section=None)
-    section = section_of(snapshot(found), found.current_section_id)
+    section = section_of(snapshot(found), part)
     return CandidateView(
         section=CandidateSection(
             id=section.id,
@@ -716,3 +736,81 @@ def candidate_view(session_id: uuid.UUID, db: Db) -> CandidateView:
             ],
         )
     )
+
+
+def locked_session(db: Session, session_id: uuid.UUID) -> InterviewSessionRecord:
+    item = find(db, session_id)
+    db.refresh(item, with_for_update=True)
+    return item
+
+
+@router.post(
+    "/sessions/{session_id}/candidate-link", dependencies=[Depends(policy.owner)]
+)
+def issue_link(session_id: uuid.UUID, request: Request, db: Db, at: Now) -> auth.Link:
+    # Serialize with staff changes and recheck the login after waiting.
+    policy.serialize(db)
+    policy.current(request, db, at)
+    item = editable(db, session_id)
+    policy.clear_link(db, item)
+    token = secrets.token_urlsafe(32)
+    item.candidate_link_digest = policy.digest(token)
+    item.candidate_link_expires = at + timedelta(hours=24)
+    db.commit()
+    return auth.Link(url=f"{policy.origin()}/c/{session_id}#{token}")
+
+
+@router.delete("/sessions/{session_id}/candidate-link")
+def revoke_link(session_id: uuid.UUID, db: Db) -> None:
+    # session_access already restricts this to the owner and Chiefs.
+    item = locked_session(db, session_id)
+    policy.clear_link(db, item)
+    db.commit()
+
+
+guest = APIRouter()
+
+
+class CandidateToken(BaseModel):
+    token: str
+
+
+@guest.post("/candidate/{session_id}")
+def redeem_link(
+    session_id: uuid.UUID, body: CandidateToken, db: Db, at: Now, response: Response
+) -> CandidateView:
+    policy.candidate_access(db, session_id, at, body.token, redeem=True)
+    grant = secrets.token_urlsafe(32)
+    db.add(
+        CandidateGrant(
+            session_id=session_id,
+            digest=policy.digest(grant),
+            expires=at + timedelta(hours=12),
+        )
+    )
+    view = candidate_view(session_id, db)
+    db.commit()
+    auth.cookie(response, f"candidate_{session_id}", grant, 43200)
+    return view
+
+
+@guest.get("/candidate/{session_id}")
+def read_candidate(
+    session_id: uuid.UUID, request: Request, db: Db, at: Now
+) -> CandidateView:
+    policy.candidate_access(
+        db, session_id, at, request.cookies.get(f"candidate_{session_id}", "")
+    )
+    return candidate_view(session_id, db)
+
+
+class SavedRoom(BaseModel):
+    section_id: str
+    material_index: int
+    content: str | list[board.Element]
+
+
+@router.get("/sessions/{session_id}/work")
+def saved_work(session_id: uuid.UUID, db: Db) -> list[SavedRoom]:
+    rooms = db.scalars(select(LiveRoom).where(LiveRoom.session_id == session_id))
+    return [SavedRoom.model_validate(room, from_attributes=True) for room in rooms]

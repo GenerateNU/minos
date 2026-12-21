@@ -10,6 +10,7 @@ export type Template = Schemas["Template"];
 export type Criterion = Schemas["Criterion"];
 export type Material = Schemas["Material"];
 export type RedFlag = Schemas["RedFlag"];
+export type SavedRoom = Schemas["SavedRoom"];
 export type InterviewSession = Schemas["InterviewSession"];
 export type CandidateView = Schemas["CandidateView"];
 type NewSession = Schemas["NewSession"];
@@ -48,6 +49,7 @@ export const api = {
   template: (id: string, version: number) =>
     call<Template>("GET", `/templates/${id}/${version}`),
   createSession: (body: NewSession) => call<InterviewSession>("POST", "/sessions", body),
+  savedWork: (id: string) => call<SavedRoom[]>("GET", `${s(id)}/work`),
   session: (id: string) => call<InterviewSession>("GET", s(id)),
   setCurrent: (id: string, section_id: string | null) =>
     call<InterviewSession>("PUT", `${s(id)}/current`, { section_id }),

@@ -36,7 +36,9 @@ def main() -> int:
         print("Refusing: DATABASE_URL must be a local database ending in _e2e.")
         return 2
 
-    admin = create_engine(url.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    admin = create_engine(
+        url.set(database="postgres"), isolation_level="AUTOCOMMIT", hide_parameters=True
+    )
     with admin.connect() as connection:
         exists = connection.scalar(
             text("SELECT 1 FROM pg_database WHERE datname = :name"),
@@ -46,7 +48,7 @@ def main() -> int:
             connection.execute(text(f'CREATE DATABASE "{url.database}"'))
     admin.dispose()
 
-    engine = create_engine(url)
+    engine = create_engine(url, hide_parameters=True)
     with engine.begin() as connection:
         connection.execute(text("DROP SCHEMA public CASCADE"))
         connection.execute(text("CREATE SCHEMA public"))

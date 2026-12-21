@@ -71,6 +71,7 @@
         {
           "kind": "code",
           "label": "Sample packet labels",
+          "editable": true,
           "content": "Basil: sun\nParsley: partial shade\nPacket C: unknown",
           "audience": "candidate"
         },

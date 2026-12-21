@@ -39,7 +39,7 @@ def engine() -> Engine:
     Returns:
         An engine for DATABASE_URL.
     """
-    return create_engine(database_url())
+    return create_engine(database_url(), hide_parameters=True)
 
 
 def get_db() -> Iterator[Session]:

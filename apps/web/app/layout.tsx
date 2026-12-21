@@ -12,6 +12,19 @@ const plexMono = IBM_Plex_Mono({
   weight: ["400", "700"],
 });
 
+// Run before hydration, even when the application bundles are slow.
+const bootstrap = `
+  window.EXCALIDRAW_ASSET_PATH = "/excalidraw/";
+  if (location.pathname.startsWith("/c/") && location.hash) {
+    const token = location.hash.slice(1);
+    history.replaceState(history.state, "", location.pathname);
+    window.takeCandidateToken = () => {
+      delete window.takeCandidateToken;
+      return token;
+    };
+  }
+`;
+
 export const metadata: Metadata = {
   title: "Minos",
   description: "Interview scoring for Generate Data",
@@ -23,6 +36,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${newsreader.variable} ${publicSans.variable} ${plexMono.variable} h-full antialiased`}
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: bootstrap }} />
+      </head>
       <body className="min-h-full flex flex-col">
         <Suspense>
           <Access>{children}</Access>
