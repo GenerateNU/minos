@@ -179,6 +179,16 @@ the normal controls cannot send.
 - [ ] Run `uv run pytest tests/test_board.py -k integers_are_bounded`. Confirm
   all five oversized integer cases fail validation without changing the scene.
 
+## Staff role guidance
+
+- [ ] Sign in as a Chief and open Staff. Check that Role defaults to
+  Interviewer and the only other choice is Chief.
+- [ ] Read the line below the picker. It should explain who can review all
+  interviews and manage staff and cycles. Switch to Chief and back.
+  Confirm the guidance remains visible and wraps on a narrow screen.
+- [ ] Add a fictional Interviewer locally. Verify the pending entry shows
+  Interviewer and the explanation stays visible after the form resets.
+
 ## Chief testing deployment
 
 ### Blueprint review before first deploy

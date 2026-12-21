@@ -74,9 +74,12 @@ export function StaffPanel({ user }: { user: Person }) {
       </label>
       <label>
         <span className={label}>Role</span>
-        <select name="role" className={field}><option>Interviewer</option><option>Chief</option></select>
+        <select name="role" aria-describedby="role-help" className={field}><option>Interviewer</option><option>Chief</option></select>
       </label>
       <button className="min-h-12 bg-clay px-5 text-paper">Add to allowlist</button>
+      <p id="role-help" className="basis-full text-sm">
+        Interviewers run and review their own interviews. Chiefs can also review all interviews and manage staff and cycles.
+      </p>
     </form>
     {notice && <p role="alert" className="text-clay">{notice}</p>}
     {staff?.pending.map(({email, role, expires}) => {
