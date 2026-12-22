@@ -58,6 +58,8 @@ Scores are shown as Roman numerals I, II, III with the label (Not yet, Meets, St
 
 The console must be calm to run live: no modals mid interview, no layout shift when a hint is marked used, targets at least 44px, usable on a laptop in a video call.
 
+When a change fails to save, show "Not saved" with what changed and why. Keep it until that same change saves, such as typing in the field again or clicking the same part or button again. Saving something else does not clear it. Never retry by itself. If Submit is refused because the session is already submitted, for example when an earlier submit's response was lost, open the scorecard.
+
 ## Debrief scorecard
 
 Reads like one printed page: criteria down the page with level, evidence and anchor, then totals, red flags, what they did well, recording link and the Chief decision.
