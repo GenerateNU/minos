@@ -259,8 +259,12 @@ class Socket:
 
     def receive(self, message: dict) -> None:
         if "error" in message:
-            self.person.stats.errors.append("live: " + message["error"])
-            self.give_up("lost")
+            # A candidate edit that races a part change is rejected by design.
+            person = self.person
+            design = person.guest and self.part != person.interview.current
+            if not design:
+                person.stats.errors.append("live: " + message["error"])
+            self.give_up("design" if design else "lost")
             self.pending.clear()
             return
         if "ack" in message:
