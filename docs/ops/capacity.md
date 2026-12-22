@@ -1,7 +1,7 @@
 # Capacity
 
 After the live sync fix, 10 interviews on the $7 plan sync with p95 3 ms (was 1,327 ms at 2), use 28% CPU and 229 MiB, and survive a restart with no lost edits.
-With every board large, p95 is 22 ms, but one candidate poll per run failed with HTTP 500 from a proxy connection reset between Next and Uvicorn, an app issue left open.
+With every board large for 20 minutes, p95 is 98 ms with no failed requests after raising Uvicorn's keep-alive, but memory reaches 462 MiB, above the 400 MiB review line.
 Not yet measured: steps above 10 interviews and the 60 minute soak, so there is no breaking point or safe limit for the new design yet.
 
 ## After: $7 plan limits (0.5 CPU, 512 MiB)
@@ -14,16 +14,23 @@ Image from the live sync branch. Idle memory is about 123 MiB.
 | A third large, rerun | 10 | 28% / 43% | 229 MiB (10.6) | 111 | 8 | 3.0 ms / 206 ms | Pass |
 | All large, first run | 10 | 47% / 80% | 360 MiB (23.7) | 109 | 8 | 38.7 ms / 566 ms | Fail: 1 HTTP 500 (app), 2 edits miscounted (script); another Docker build ran on the PC |
 | All large, rerun | 10 | 38% / 58% | 332 MiB (20.8) | 109 | 7 | 22.2 ms / 404 ms | Fail: 1 HTTP 500 (app) |
+| All large, 20 min, keep-alive 65 s | 10 | 52% / 97% | 462 MiB | 108 | 15 | 98 ms / 1,175 ms | Pass |
 | Recovery: restart with 10 live | 10 | 34% / 98% | 231 MiB (10.8) | 102 | 17 | 3.2 ms / 328 ms | Pass |
 
 - Recovery: the app was healthy 8.9 s after the restart and all 40 sockets had
   reconnected with full state by 17.4 s. Clients resent 33 unsaved edits and
   nothing was missing from Postgres. Drops and errors while the app was down
   are expected and not counted.
-- The HTTP 500 is a candidate poll that Next could not proxy because Uvicorn
-  reset the connection ("Failed to proxy ... ECONNRESET"). The next poll a
-  second later succeeds. It is likely the keep-alive race between the two
-  processes, not the live rooms, and needs its own fix.
+- The HTTP 500 was a candidate poll that Next could not proxy because Uvicorn
+  reset the connection ("Failed to proxy ... ECONNRESET"). Likely cause, not
+  reproduced on purpose in 460 idle tries: Next's proxy and Uvicorn both
+  dropped idle connections after 5 s. Uvicorn now keeps them for 65 s. The
+  20 minute run after that had no failed requests, where the earlier rate
+  would predict about 4.
+- In the 20 minute run boards keep growing as people draw, memory reached
+  462 MiB and CPU p95 97%. One edit took over 3 seconds to be acknowledged,
+  none were lost. My own E2E run overlapped its first minutes (client lag
+  peaked at 76 ms). The soak will show whether memory levels off.
 - Edits that reach the server during the save before a part change are
   rejected with "Read only. Last save restored.", as the spec requires for
   late edits. The script now counts them as rejected by design.
