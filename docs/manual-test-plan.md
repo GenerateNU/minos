@@ -260,6 +260,6 @@ the normal controls cannot send.
   "Not saved" names the private notes. Go online, then score a criterion. The
   warning stays. Type in the note again and the warning clears. Reload and
   check the note kept the latest text.
-- [ ] Fill in everything, then block `/submit` in DevTools only after the
-  request is sent (or submit in a second tab). Click Submit again. The
-  scorecard opens and the session shows one submit in its history.
+- [ ] Fill in everything and open the console in a second tab. Submit in the
+  first tab, then click Submit in the second. It opens the same scorecard
+  with no error.
