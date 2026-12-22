@@ -295,7 +295,10 @@ test("a lost response on submit shows an error and never submits twice", async (
       { headers, data: { text: "Calm" } })).ok()).toBe(true);
     await page.reload();
     const submit = page.getByRole("button", { name: "Submit scorecard" });
+    // Any later successful save clears the banner, so let the move finish.
+    const moved = page.waitForResponse(r => r.url().endsWith("/current"));
     await openPart(page, "Wrap up");
+    await moved;
     await expect(submit).toBeEnabled();
     await lose(page, /\/api\/sessions\/[^/]+\/submit$/, applied);
     await submit.click();
