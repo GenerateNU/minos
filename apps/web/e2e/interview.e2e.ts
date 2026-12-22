@@ -242,3 +242,75 @@ test("another Chief can end a live interview link but cannot replace it", async 
   await visitor.close();
   await chief.close();
 });
+
+// A proxy reset reaches the browser as a 500. It can happen before the API
+// sees the request (nothing applied) or after (applied, response lost). The
+// console never retries by itself, so check what a second click does.
+async function lose(page: Page, path: RegExp, applied: boolean) {
+  await page.route(path, async route => {
+    if (applied) await route.fetch();
+    await route.fulfill({ status: 500, body: "Internal Server Error" });
+  }, { times: 1 });
+}
+
+// Next adds its own route announcer with the alert role.
+const notSaved = (page: Page) => page.getByRole("alert").filter({ hasText: "Not saved" });
+
+async function current(page: Page) {
+  const id = new URL(page.url()).pathname.split("/")[2];
+  return (await (await page.request.get(`/api/sessions/${id}`)).json()) as {
+    current_section_id: string | null; status: string;
+  };
+}
+
+test("a lost response on a part change shows an error and is safe to repeat", async ({ page }) => {
+  await startInterview(page, "Reset Part");
+  await scoreCriterion(page, "Visitor needs", "Strong", "Kept after a reset");
+  for (const applied of [false, true]) {
+    const part = applied ? "Sketch a seed shelf" : "Sort an incoming donation";
+    const id = applied ? "shelf" : "sorting";
+    await lose(page, /\/api\/sessions\/[^/]+\/current$/, applied);
+    await openPart(page, part);
+    await expect(notSaved(page)).toBeVisible();
+    expect((await current(page)).current_section_id).toBe(applied ? id : "orientation");
+    await openPart(page, part);
+    await expect(notSaved(page)).toHaveCount(0);
+    expect((await current(page)).current_section_id).toBe(id);
+  }
+  await openPart(page, "Seed library orientation");
+  await expect(page.getByLabel("Visitor needs evidence")).toHaveValue("Kept after a reset");
+});
+
+test("a lost response on submit shows an error and never submits twice", async ({ page }) => {
+  for (const applied of [false, true]) {
+    await startInterview(page, applied ? "Reset Submit Applied" : "Reset Submit Lost");
+    const id = new URL(page.url()).pathname.split("/")[2];
+    const headers = { Origin: new URL(page.url()).origin };
+    for (const criterion of ["visitor-needs", "packet-labels", "inventory-count", "sorting-plan",
+      "shelf-layout", "unknown-packets", "demo-summary"]) {
+      expect((await page.request.put(`/api/sessions/${id}/scores/${criterion}`,
+        { headers, data: { level: 2, evidence: "Synthetic" } })).ok()).toBe(true);
+    }
+    expect((await page.request.put(`/api/sessions/${id}/strengths`,
+      { headers, data: { text: "Calm" } })).ok()).toBe(true);
+    await page.reload();
+    const submit = page.getByRole("button", { name: "Submit scorecard" });
+    await openPart(page, "Wrap up");
+    await expect(submit).toBeEnabled();
+    await lose(page, /\/api\/sessions\/[^/]+\/submit$/, applied);
+    await submit.click();
+    await expect(notSaved(page)).toBeVisible();
+    await expect(page).toHaveURL(/\/s\/[0-9a-f-]+$/);
+    expect((await current(page)).status).toBe(applied ? "submitted" : "in_progress");
+    await submit.click();
+    if (applied) {
+      // The second click is refused, so nothing is applied twice.
+      await expect(notSaved(page)).toContainText("This session is submitted");
+      await shot(page, "reset-submit-applied");
+    } else {
+      await expect(page).toHaveURL(/\/scorecard$/, { timeout: 30_000 });
+    }
+    expect((await current(page)).status).toBe("submitted");
+    await page.context().clearCookies();
+  }
+});
