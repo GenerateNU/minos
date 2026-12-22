@@ -708,6 +708,9 @@ def test_a_revoke_during_a_join_still_closes_the_socket(
     def held(*args: Any, **kwargs: Any) -> Any:
         result = real(*args, **kwargs)
         if not checked.is_set():
+            # Release the row lock, so the revoke commits while the join
+            # check is still deciding, the narrowest real race.
+            args[1].commit()
             checked.set()
             assert release.wait(5)
         return result
