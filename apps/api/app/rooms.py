@@ -451,7 +451,8 @@ class Hub:
             except SQLAlchemyError as error:
                 self._failed(room, error)
                 raise HTTPException(
-                    503, "Live work was not saved, so nothing changed. Try again."
+                    503,
+                    "Couldn't save the latest work, so nothing was changed. Try again.",
                 ) from None
 
     @contextmanager
