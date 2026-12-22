@@ -1,4 +1,5 @@
 import os
+from collections.abc import Iterator
 
 import pytest
 from sqlalchemy.engine import make_url
@@ -29,3 +30,18 @@ def pytest_configure(config: pytest.Config) -> None:
         GOOGLE_CLIENT_ID="test-client",
         GOOGLE_CLIENT_SECRET="test-secret",
     )
+
+
+@pytest.fixture(autouse=True)
+def fresh_rooms(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Give each test its own live room hub, discarded without saving.
+
+    Yields:
+        Nothing. The hub is swapped in for the test.
+    """
+    from app import rooms
+
+    hub = rooms.Hub()
+    monkeypatch.setattr(rooms, "hub", hub)
+    yield
+    hub.discard()
