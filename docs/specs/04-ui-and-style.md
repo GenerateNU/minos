@@ -2,6 +2,10 @@
 
 Wireframes are in the Minos Wireframes canvas (link in [docs/design/README.md](../design/README.md)). They are sketches. Follow the structure, not the pixels.
 
+## Site icon
+
+The browser tab, Apple touch link, staff header and candidate header use the same public SVG. Both headers show it beside Minos. Only the staff header links home.
+
 ## Principles
 
 - **Calm to run live.** No clutter, no surprises and no wasted clicks mid interview.

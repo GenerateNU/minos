@@ -1,19 +1,30 @@
 import logging
 import os
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
-from app import auth, live, policy
+from app import auth, live, policy, rooms
 from app.sessions import guest
 from app.sessions import router as sessions_router
 
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    yield
+    # Uvicorn closes sockets first on SIGTERM. Save live work before exiting.
+    await run_in_threadpool(lambda: rooms.hub.close())
+
+
 app = FastAPI(
     title="Minos API",
+    lifespan=lifespan,
     dependencies=[Depends(policy.write_origin)],
     # FastAPI also hides Swagger and ReDoc when the schema URL is disabled.
     openapi_url="/openapi.json" if os.getenv("MINOS_ENV") == "local" else None,

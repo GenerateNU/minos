@@ -16,7 +16,7 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app import auth, board, policy, scoring
+from app import auth, board, policy, rooms, scoring
 from app.clock import now
 from app.db import get_db
 from app.tables import (
@@ -561,11 +561,13 @@ def read_session(session_id: uuid.UUID, db: Db, at: Now) -> InterviewSession:
 def set_current(
     session_id: uuid.UUID, body: CurrentPart, db: Db, at: Now
 ) -> InterviewSession:
-    found = editable(db, session_id)
-    if body.section_id is not None:
-        section_of(snapshot(found), body.section_id)
-    move_to(db, found, body.section_id, at)
-    return saved(db, found, at)
+    # Live work is saved first, and sockets learn the new part after commit.
+    with rooms.hub.pause(session_id):
+        found = editable(db, session_id)
+        if body.section_id is not None:
+            section_of(snapshot(found), body.section_id)
+        move_to(db, found, body.section_id, at)
+        return saved(db, found, at)
 
 
 @router.put(
@@ -674,30 +676,34 @@ def set_recording(
 
 @router.post("/sessions/{session_id}/submit", dependencies=[Depends(policy.owner)])
 def submit(session_id: uuid.UUID, db: Db, at: Now) -> InterviewSession:
-    found = editable(db, session_id)
-    view = build_view(db, found, at)
-    if view.missing:
-        raise HTTPException(
-            422,
-            "Submit needs: " + "; ".join(", ".join(m.items) for m in view.missing),
-        )
-    last = found.current_section_id
-    move_to(db, found, None, at)
-    found.status, found.submitted_at = "submitted", at
-    record(db, found, "score_submitted", at, last)
-    return saved(db, found, at)
+    with rooms.hub.pause(session_id):
+        found = editable(db, session_id)
+        view = build_view(db, found, at)
+        if view.missing:
+            raise HTTPException(
+                422,
+                "Submit needs: " + "; ".join(", ".join(m.items) for m in view.missing),
+            )
+        last = found.current_section_id
+        move_to(db, found, None, at)
+        found.status, found.submitted_at = "submitted", at
+        record(db, found, "score_submitted", at, last)
+        return saved(db, found, at)
 
 
 @router.post("/sessions/{session_id}/unlock", dependencies=[Depends(policy.chief)])
 def unlock(session_id: uuid.UUID, db: Db, at: Now) -> InterviewSession:
-    found = locked_session(db, session_id)
-    if found.status != "submitted":
-        raise HTTPException(409, "Only a submitted session can be unlocked")
-    record(db, found, "score_unlocked", at, cleared_decision=found.decision is not None)
-    policy.clear_link(db, found)
-    found.status, found.submitted_at = "in_progress", None
-    found.decision = found.decision_rationale = found.decided_at = None
-    return saved(db, found, at)
+    with rooms.hub.pause(session_id):
+        found = locked_session(db, session_id)
+        if found.status != "submitted":
+            raise HTTPException(409, "Only a submitted session can be unlocked")
+        record(
+            db, found, "score_unlocked", at, cleared_decision=found.decision is not None
+        )
+        policy.clear_link(db, found)
+        found.status, found.submitted_at = "in_progress", None
+        found.decision = found.decision_rationale = found.decided_at = None
+        return saved(db, found, at)
 
 
 @router.put("/sessions/{session_id}/decision", dependencies=[Depends(policy.chief)])
@@ -757,6 +763,7 @@ def issue_link(session_id: uuid.UUID, request: Request, db: Db, at: Now) -> auth
     item.candidate_link_digest = policy.digest(token)
     item.candidate_link_expires = at + timedelta(hours=24)
     db.commit()
+    rooms.hub.changed(session=session_id)
     return auth.Link(url=f"{policy.origin()}/c/{session_id}#{token}")
 
 
@@ -766,6 +773,7 @@ def revoke_link(session_id: uuid.UUID, db: Db) -> None:
     item = locked_session(db, session_id)
     policy.clear_link(db, item)
     db.commit()
+    rooms.hub.changed(session=session_id)
 
 
 guest = APIRouter()

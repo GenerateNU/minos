@@ -101,24 +101,52 @@ def starting_scene(elements: list[Element]) -> list[Element]:
     return merge([], [defaults | e for e in elements])
 
 
-def merge(saved: list[Element], changes: list[object]) -> list[Element]:
-    scene = {e["id"]: e for e in saved}
+def validate(changes: list[object]) -> list[Element]:
+    """Check a batch of incoming elements, all or nothing.
+
+    Args:
+        changes: Elements as sent by a client.
+
+    Returns:
+        The elements with only the fields that were sent.
+
+    Raises:
+        ValueError: If any element is invalid or an id repeats.
+    """
     seen: set[str] = set()
+    result = []
     for raw in changes:
         e = Drawing.model_validate(raw)
         if e.id in seen or (e.type in ("line", "arrow", "freedraw") and not e.points):
             raise ValueError("Invalid element")
         seen.add(e.id)
-        old = scene.get(e.id)
-        if old is None or (e.version, -e.versionNonce) > (
-            old["version"],
-            -old["versionNonce"],
-        ):
-            scene[e.id] = e.model_dump(exclude_unset=True)
-    result = list(scene.values())
-    if (
-        len(result) > 5000
-        or len(json.dumps(result, ensure_ascii=False).encode()) > 4 * 1024**2
-    ):
+        result.append(e.model_dump(exclude_unset=True))
+    return result
+
+
+def newer(new: Element, old: Element | None) -> bool:
+    """Apply the version rule: higher version, then lower nonce, else keep old."""
+    return old is None or (new["version"], -new["versionNonce"]) > (
+        old["version"],
+        -old["versionNonce"],
+    )
+
+
+def check_size(count: int, size: int) -> None:
+    """Refuse scenes over 5,000 elements or 4 MiB of UTF-8 JSON.
+
+    Raises:
+        ValueError: If the scene is too large.
+    """
+    if count > 5000 or size > 4 * 1024**2:
         raise ValueError("Scene too large")
+
+
+def merge(saved: list[Element], changes: list[object]) -> list[Element]:
+    scene = {e["id"]: e for e in saved}
+    for e in validate(changes):
+        if newer(e, scene.get(e["id"])):
+            scene[e["id"]] = e
+    result = list(scene.values())
+    check_size(len(result), len(json.dumps(result, ensure_ascii=False).encode()))
     return result

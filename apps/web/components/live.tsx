@@ -2,24 +2,47 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { call, type Material } from "@/lib/api";
+import { Ledger, textToResend } from "@/lib/live-sync";
 import { CodeView } from "./code-view";
 
 export type Room = { id: string; part: string; candidate?: boolean; readOnly?: boolean };
 
-export function useRoom<T>({ id, part, candidate, readOnly }: Room, index: number,
-  receive: (message: T, pending: number) => void, ready = true) {
+const UNSAVED = "Some edits may not have saved.";
+
+// One live room socket (spec 03). The server acknowledges each update as
+// applied, reports it saved after its commit, and pushes access changes.
+// Unsaved updates survive a reconnect so the component can resend them.
+type Tools<U> = { ledger: Ledger<U>; send: (data: U) => void; warn: (text: string) => void };
+
+export function useRoom<T, U>({ id, part, candidate, readOnly }: Room, index: number,
+  receive: (message: T, tools: Tools<U>) => void, ready = true) {
   const socket = useRef<WebSocket | null>(null);
-  const pending = useRef(0);
+  const ledger = useRef(new Ledger<U>());
+  const live = useRef(false);
   const [editable, setEditable] = useState(false);
   const [status, setStatus] = useState("Connecting...");
   const [warning, setWarning] = useState("");
-  const handle = useEffectEvent(receive);
+  // Stable, so components can hand it to a batcher once.
+  const [send] = useState(() => (data: U) => {
+    const ws = socket.current;
+    if (!live.current || ws?.readyState !== WebSocket.OPEN) return;
+    setWarning("");
+    ledger.current.sent(data);
+    ws.send(JSON.stringify(data));
+  });
+  const handle = useEffectEvent((message: T) =>
+    receive(message, { ledger: ledger.current, send, warn: setWarning }));
   const role = candidate ? "candidate" : "staff";
   useEffect(() => {
     if (!ready) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     let delay = 500;
+    function allow(value: boolean) {
+      live.current = value && !readOnly;
+      setEditable(live.current);
+      setStatus(live.current ? "Live" : "Read only");
+    }
     function connect() {
       const url = new URL(`/api/live/${role}/${id}/${encodeURIComponent(part)}/${index}`, location.origin);
       url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
@@ -29,22 +52,24 @@ export function useRoom<T>({ id, part, candidate, readOnly }: Room, index: numbe
         if (stopped) return;
         const msg = JSON.parse(event.data);
         if (msg.error) {
-          pending.current = 0;
+          ledger.current.clear();
           setWarning(msg.error);
           return;
         }
-        if (msg.ack) pending.current = Math.max(0, pending.current - 1);
+        if ("ack" in msg) return ledger.current.acked(msg.ack);
+        if ("saved" in msg) return ledger.current.saved(msg.saved);
+        if ("editable" in msg) allow(msg.editable);
         delay = 500;
-        handle(msg, pending.current);
-        setEditable(msg.editable && !readOnly);
-        setStatus(msg.editable && !readOnly ? "Live" : "Read only");
+        // A bare access change carries nothing else.
+        if (Object.keys(msg).some(key => key !== "editable")) handle(msg);
       };
       ws.onclose = event => {
         if (stopped) return;
+        live.current = false;
         setEditable(false);
-        if (pending.current) setWarning("Some edits may not have saved.");
-        pending.current = 0;
+        ledger.current.reconnected();
         if (event.code >= 4400 && event.code <= 4499) {
+          if (ledger.current.unsaved().length) setWarning(UNSAVED);
           setStatus("Access ended");
           if (!candidate && event.code === 4401) location.replace("/");
           return;
@@ -59,26 +84,35 @@ export function useRoom<T>({ id, part, candidate, readOnly }: Room, index: numbe
       stopped = true;
       clearTimeout(timer);
       socket.current?.close();
-      pending.current = 0;
     };
   }, [role, id, part, index, ready, readOnly, candidate]);
 
-  function send(data: unknown) {
-    const ws = socket.current;
-    if (!editable || ws?.readyState !== WebSocket.OPEN) return;
-    pending.current++;
-    setWarning("");
-    ws.send(JSON.stringify(data));
-  }
   return { editable, send, status: warning ? status + " / " + warning : status };
 }
 
+type CodeMessage = { text: string; editable?: boolean };
+
 export function LiveCode({ room, index, material }: { room: Room; index: number; material: Material }) {
   const [text, setText] = useState(material.content ?? "");
-  const { editable, send, status } = useRoom<{ text: string }>(room, index, (msg, pending) => {
-    // Older acknowledgements must not move the cursor during fast typing.
-    if (!pending) setText(msg.text);
-  });
+  const { editable, send, status } = useRoom<CodeMessage, { text: string } | { type: "reset" }>(
+    room, index, (msg, { ledger, send, warn }) => {
+      const typed = ledger as Ledger<{ text: string }>;
+      if (msg.editable === undefined) {
+        // Older acknowledgements must not move the cursor during fast typing.
+        if (!ledger.unacked()) setText(msg.text);
+        return;
+      }
+      // Joined: resend typing the server never saved, unless it was replaced.
+      const again = textToResend(msg.text, typed);
+      if (again !== null) {
+        setText(again);
+        send({ text: again });
+        return;
+      }
+      if (typed.unsaved().some(u => u.text !== msg.text)) warn(UNSAVED);
+      typed.clear();
+      setText(msg.text);
+    });
   return <>
     <div className="flex items-center justify-between font-plex text-xs">
       <span>{status}</span>

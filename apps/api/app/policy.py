@@ -201,14 +201,28 @@ def live_access(
     sid: uuid.UUID,
     part: str,
     guest: bool,
-) -> tuple[InterviewSessionRecord, bool]:
+) -> tuple[InterviewSessionRecord, bool, datetime]:
+    """Check a live socket against the session, part and its credential.
+
+    Returns:
+        The session, whether the socket may edit, and when its access runs
+        out unless renewed: the link, cookie, login or read window.
+    """
     if guest:
-        item = candidate_access(
-            db, sid, at, connection.cookies.get(f"candidate_{sid}", "")
-        )
+        value = connection.cookies.get(f"candidate_{sid}", "")
+        item = candidate_access(db, sid, at, value)
         if shared_part(db, item) != part:
             raise HTTPException(403, "Part changed")
-        return item, item.status == "in_progress"
+        grant = db.scalar(
+            select(CandidateGrant.expires).where(
+                CandidateGrant.session_id == sid,
+                CandidateGrant.digest == digest(value),
+            )
+        )
+        ends = [d for d in (grant, item.candidate_link_expires) if d is not None]
+        if item.submitted_at is not None:
+            ends.append(item.submitted_at + timedelta(minutes=5))
+        return item, item.status == "in_progress", min(ends)
     actor = current(connection, db, at)
     staff_item = db.get(
         InterviewSessionRecord, sid, with_for_update=True, populate_existing=True
@@ -217,8 +231,18 @@ def live_access(
         actor.id != staff_item.interviewer_id and actor.role != "Chief"
     ):
         raise HTTPException(404, "No such session")
-    return staff_item, (
-        staff_item.interviewer_id == actor.id
-        and staff_item.status == "in_progress"
-        and staff_item.current_section_id == part
+    login_ends = db.scalar(
+        select(Credential.expires).where(
+            Credential.digest == digest(connection.cookies.get("minos", "")),
+            Credential.kind == "session",
+        )
+    )
+    return (
+        staff_item,
+        (
+            staff_item.interviewer_id == actor.id
+            and staff_item.status == "in_progress"
+            and staff_item.current_section_id == part
+        ),
+        login_ends or at,
     )

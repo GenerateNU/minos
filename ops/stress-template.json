@@ -1,0 +1,76 @@
+{
+  "id": "stress-garden",
+  "name": "Stress test: Community garden",
+  "version": 1,
+  "formats": {
+    "60": {
+      "total_minutes": 60
+    }
+  },
+  "sections": [
+    {
+      "id": "beds",
+      "title": "Plan the garden beds",
+      "type": "whiteboard",
+      "minutes": {
+        "60": 30
+      },
+      "prompt": "Sketch raised beds for a fictional community garden and list the plot owners.",
+      "criterion_ids": [
+        "bed-layout"
+      ],
+      "materials": [
+        {
+          "kind": "code",
+          "label": "Plot owners",
+          "editable": true,
+          "content": "plot,owner\n",
+          "audience": "candidate"
+        }
+      ]
+    },
+    {
+      "id": "water",
+      "title": "Plan the watering rota",
+      "type": "whiteboard",
+      "minutes": {
+        "60": 30
+      },
+      "prompt": "Draw a watering rota for the fictional garden and query who waters on Monday.",
+      "criterion_ids": [
+        "rota-query"
+      ],
+      "materials": [
+        {
+          "kind": "code",
+          "label": "Rota query",
+          "editable": true,
+          "content": "SELECT volunteer FROM rota\n",
+          "audience": "candidate"
+        }
+      ]
+    }
+  ],
+  "criteria": [
+    {
+      "id": "bed-layout",
+      "title": "Bed layout",
+      "scope": "beds",
+      "anchors": {
+        "1": "Draws no beds.",
+        "2": "Draws beds.",
+        "3": "Draws and labels beds with owners."
+      }
+    },
+    {
+      "id": "rota-query",
+      "title": "Rota query",
+      "scope": "water",
+      "anchors": {
+        "1": "Writes no query.",
+        "2": "Writes a query.",
+        "3": "Writes a query that filters by day."
+      }
+    }
+  ]
+}

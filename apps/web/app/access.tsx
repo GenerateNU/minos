@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useSelectedLayoutSegment } from "next/navigation";
 import NextLink from "next/link";
+import { Brand } from "@/components/brand";
 import { call } from "@/lib/api";
 import type { components } from "@/lib/api-types";
 
@@ -99,7 +100,7 @@ function StaffAccess({ children }: { children: ReactNode }) {
   if (!user) return (
     <main className="mx-auto my-auto w-full max-w-lg px-8 py-24">
       <p className="font-plex text-xs uppercase tracking-widest">Generate Data / Staff</p>
-      <h1 className="mt-5 border-b border-rule pb-5 font-serif text-7xl">Minos</h1>
+      <h1 className="mt-5 border-b border-rule pb-5 text-7xl"><Brand /></h1>
       {user === null && <>
         <p className="my-6 text-lg">{login ? "Use your one-time sign-in link." : "Sign in to run an interview or review a scorecard."}</p>
         <button className={button} disabled={busy} onClick={enter}>
@@ -112,7 +113,7 @@ function StaffAccess({ children }: { children: ReactNode }) {
 
   return <Account.Provider value={user}>
     <header className="flex flex-wrap items-center gap-x-5 border-b border-rule px-6 md:px-[6vw] py-2 text-sm">
-      <NextLink className="mr-auto font-serif text-3xl" href="/">Minos</NextLink>
+      <NextLink className="mr-auto text-3xl" href="/"><Brand /></NextLink>
       <span>{user.email}</span><span className="font-plex text-xs uppercase">{user.role}</span>
       <button className={action} disabled={busy} onClick={enter}>Sign out</button>
     </header>

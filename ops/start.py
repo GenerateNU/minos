@@ -59,6 +59,11 @@ def serve():
                 "--workers",
                 "1",
                 "--no-access-log",
+                # Next's proxy keeps idle connections for 5 s (Node's agent
+                # default). Uvicorn also closed them after 5 s, so the proxy
+                # could reuse one Uvicorn was closing. Outlive the proxy.
+                "--timeout-keep-alive",
+                "65",
             ]
         )
         children.append(api)
