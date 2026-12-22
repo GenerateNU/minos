@@ -36,10 +36,13 @@ def database_url() -> str:
 def engine() -> Engine:
     """Create the API's database engine once, on first use.
 
+    Neon closes every connection when it suspends an idle database, so check
+    a pooled connection before reusing it.
+
     Returns:
         An engine for DATABASE_URL.
     """
-    return create_engine(database_url(), hide_parameters=True)
+    return create_engine(database_url(), hide_parameters=True, pool_pre_ping=True)
 
 
 def get_db() -> Iterator[Session]:
