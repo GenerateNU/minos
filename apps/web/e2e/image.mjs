@@ -40,6 +40,13 @@ async function interview(label) {
   const guest = await browser.newPage(options);
   await guest.goto(await staff.getByLabel("Private candidate link").inputValue());
   await expect(guest.getByRole("heading", { name: "Seed library orientation" })).toBeVisible();
+  for (const [name, view] of [["staff", staff], ["candidate", guest]]) {
+    const header = view.locator("header").filter({ hasText: "Minos" });
+    const icon = header.locator('img[src="/icon.svg"]');
+    await expect(icon).toBeVisible();
+    await icon.evaluate(image => image.decode());
+    if (label === "Alpha") await header.screenshot({ path: `e2e/screenshots/icon-${name}.png` });
+  }
   await staff.getByRole("navigation").getByRole("button", { name: /Sketch a seed shelf/ }).click();
   const editor = guest.locator(".cm-content[contenteditable=true]");
   await editor.click();
@@ -62,6 +69,16 @@ async function interview(label) {
 
 try {
   const page = await browser.newPage(options);
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
+  for (const rel of ["icon", "apple-touch-icon"]) {
+    const link = page.locator(`link[rel="${rel}"]`);
+    await expect(link).toHaveAttribute("href", /^\/icon\.svg(\?|$)/);
+    const icon = await page.request.get(await link.getAttribute("href"), { maxRedirects: 0 });
+    expect(icon.status()).toBe(200);
+    expect(icon.headers()["content-type"]).toContain("image/svg+xml");
+  }
+  await page.screenshot({ path: "e2e/screenshots/icon-login.png" });
   for (const path of ["docs", "redoc", "openapi.json"]) {
     expect((await page.request.get("/api/" + path)).status()).toBe(404);
   }
