@@ -80,19 +80,29 @@ in Git. Record failures with the role, step, expected result and actual result.
 
 ## Live code and board sync
 
-- [ ] Type a new line in the candidate editor. It appears in the console
-  within about a second. The Interviewer cannot type there. Clear all text,
+- [ ] Type a new line in the candidate editor. Each keystroke appears in the
+  console with no visible delay. The Interviewer cannot type there. Clear all text,
   refresh and verify it stays empty. **Reset to original** restores the
   template text on both sides. Leave a new edit for the reconnect check.
 - [ ] Draw a rectangle as the candidate. Add a label as the Interviewer.
   Move the rectangle, delete the label and refresh both windows. Both agree,
   including the deletion. Open Casey's shelf and verify Sam's work is absent.
+- [ ] Draw a long freehand stroke as the candidate. The console follows the
+  stroke smoothly and ends on exactly the same shape.
 - [ ] Switch Sam to sorting. The board and editor disappear for the candidate.
   Return to the shelf. Both restore the saved work.
 - [ ] Take the candidate browser offline in developer tools. Change the board
   and reset code as the Interviewer. Restore the network. The guest reconnects
   automatically and sees both changes. Restart the local API, wait for both
   windows to reconnect and check the saved work again.
+- [ ] Type a word as the candidate and take the candidate offline straight
+  away, then restore the network. The word is kept and reaches the console.
+  Repeat, but reset the code as the Interviewer while the candidate is
+  offline. The reset wins and the candidate sees "Some edits may not have
+  saved."
+- [ ] Draw a shape and within a second kill the API process (not a graceful
+  stop) and start it again. After both windows reconnect the shape is there
+  on both sides and after a refresh.
 
 ## Replace and revoke
 
