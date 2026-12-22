@@ -13,7 +13,12 @@ Before serving traffic, serialize Alembic upgrades with a session advisory
 lock over a direct Postgres connection. Fail closed on migration errors.
 Neon closes every connection when it suspends an idle database, so check a
 pooled connection before reusing it and never fail the first request after a
-quiet spell. Keep Chief testing separate from dev. Operator commands receive the production
+quiet spell. Keep Chief testing separate from dev.
+
+Back up the live database by hand at least daily during interview weeks and
+before migrations. A backup counts only if the script read every table back
+and matched the row counts. Keep backups outside the repo for 14 days and
+restore only into a new, empty database. Operator commands receive the production
 database URL only for their own lifetime.
 
 CI builds and exercises the production image with disposable local Postgres.
