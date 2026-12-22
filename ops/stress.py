@@ -54,6 +54,7 @@ DB_URL = f"postgresql://postgres@127.0.0.1:{DB_PORT}/minos"
 TEMPLATE = ("stress-garden", 1)
 PARTS = {"beds": "bed-layout", "water": "rota-query"}
 LARGE_ELEMENTS = 1500
+STATS = "{{.Name}};{{.CPUPerc}};{{.MemUsage}}"
 WORKERS = 8
 GRACE = 3.0
 LIMIT_MS = 500
@@ -157,9 +158,11 @@ class Edit:
     acked: float | None = None
     delivered: float | None = None
     measured: bool = False
-    # Set when the edit cannot be acknowledged: lost, design (rejected after
-    # a part change, as the spec requires), inflight (during a restart) or
-    # peer_left (the other person left before it arrived, so it is untimed).
+    # Sent again after a reconnect because the server had not saved it.
+    resent: bool = False
+    # Set when the edit cannot be saved: lost, design (rejected after a part
+    # change, as the spec requires) or peer_left (the other person left
+    # before it arrived, so it is untimed).
     outcome: str = ""
 
 
@@ -177,14 +180,22 @@ class Stats:
 
 
 class Socket:
-    """One live room connection, reconnecting with backoff like live.tsx."""
+    """One live room connection that reconnects and resends like live.tsx.
+
+    The server acknowledges each message as applied with a running count,
+    then reports a count as saved after its commit. Unsaved messages survive
+    a reconnect and are resent once the full state arrives.
+    """
 
     def __init__(self, person: "Person", part: str, index: int) -> None:
         self.person, self.part, self.index = person, part, index
         self.ws: ClientConnection | None = None
         self.ready = False
         self.editable = False
-        self.pending: deque[Edit] = deque()
+        self.count = 0
+        self.pending: deque[tuple[int, list[Edit]]] = deque()
+        self.unsaved: list[tuple[int, dict, list[Edit]]] = []
+        self.applied: list[str] = []
         self.stopped = False
         self.reconnects = 0
         self.task = asyncio.create_task(self.run())
@@ -208,7 +219,7 @@ class Socket:
                     ping_interval=None,
                     open_timeout=15,
                 ) as ws:
-                    self.ws = ws
+                    self.ws, self.count = ws, 0
                     async for raw in ws:
                         self.receive(json.loads(raw))
                         delay = 0.5
@@ -218,48 +229,102 @@ class Socket:
             except (OSError, WebSocketException, TimeoutError) as error:
                 code = type(error).__name__
             self.ws, self.ready, self.editable = None, False, False
+            self.pending.clear()
+            # Unsaved messages carry over, numbered 0 until they are resent.
+            self.unsaved = [(0, payload, edits) for _, payload, edits in self.unsaved]
             if self.stopped:
                 return
             # The candidate's old part closes with 4403 after a part change.
             design = (
                 code == 4403 and person.guest and self.part != person.interview.current
             )
-            self.fail_pending("design" if design else "lost")
             person.interview.peer_left(self)
-            if design:
+            if design or code in (4400, 4401, 4403, 4404):
+                self.give_up("design" if design else "lost")
+                if not design:
+                    person.stats.drops.append(f"{role} socket closed ({code})")
                 return
             person.stats.drops.append(f"{role} socket closed ({code})")
-            if code in (4400, 4401, 4403):
-                return
             self.reconnects += 1
             await asyncio.sleep(delay)
             delay = min(10.0, delay * 2)
 
-    def fail_pending(self, outcome: str) -> None:
-        if outcome == "lost" and self.person.interview.restarting:
-            outcome = "inflight"
-        for edit in self.pending:
-            edit.outcome = outcome
-        self.pending.clear()
+    def give_up(self, outcome: str) -> None:
+        """Mark everything this socket never got saved as lost or rejected."""
+        for _, _, edits in self.unsaved:
+            for edit in edits:
+                if edit.acked is None and not edit.outcome:
+                    edit.outcome = outcome
+        self.unsaved = []
 
     def receive(self, message: dict) -> None:
         if "error" in message:
             self.person.stats.errors.append("live: " + message["error"])
-            self.fail_pending("lost")
+            self.give_up("lost")
+            self.pending.clear()
             return
-        if message["ack"] and self.pending:
-            self.pending.popleft().acked = clock()
-        if not self.ready and "text" in message and self.person.guest:
-            self.person.code[self.part] = message["text"]
-        self.ready, self.editable = True, message["editable"]
+        if "ack" in message:
+            while self.pending and self.pending[0][0] <= message["ack"]:
+                for edit in self.pending.popleft()[1]:
+                    edit.acked = edit.acked or clock()
+                    if edit.text is not None:
+                        self.applied.append(edit.text)
+            return
+        if "saved" in message:
+            saved = [u for u in self.unsaved if u[0] <= message["saved"]]
+            self.unsaved = [u for u in self.unsaved if u[0] > message["saved"]]
+            if saved and "text" in saved[-1][1]:
+                self.applied = [saved[-1][1]["text"]]
+            return
+        if "editable" in message:
+            self.editable = message["editable"]
+        full = message.get("type") == "scene" or (
+            "text" in message and "editable" in message
+        )
+        if full:
+            self.ready = True
+            self.rejoined(message)
         self.person.interview.deliver(self, message)
 
-    async def send(self, payload: dict, edit: Edit) -> bool:
+    def rejoined(self, message: dict) -> None:
+        """Resend what the server never saved, by the client's rules."""
+        if not self.unsaved:
+            if "text" in message and self.person.guest:
+                self.person.code[self.part] = message["text"]
+            return
+        entries, self.unsaved = self.unsaved, []
+        edits = [e for _, _, batch in entries for e in batch]
+        if "text" in message:
+            latest = edits[-1].text or ""
+            if latest == message["text"]:
+                return
+            if message["text"] not in self.applied:
+                for edit in edits:
+                    edit.outcome = edit.outcome or "lost"
+                self.person.code[self.part] = message["text"]
+                return
+            self.person.code[self.part] = latest
+            payload: dict = {"text": latest}
+        else:
+            latest_elements: dict[str, dict] = {}
+            for _, sent, _ in entries:
+                for e in sent["elements"]:
+                    latest_elements[e["id"]] = e
+            payload = {"elements": list(latest_elements.values())}
+        for edit in edits:
+            edit.resent = True
+        asyncio.create_task(self.send(payload, edits, track=False))
+
+    async def send(self, payload: dict, edits: list[Edit], track: bool = True) -> bool:
         if not (self.ws and self.ready and self.editable):
             return False
-        self.pending.append(edit)
-        self.person.interview.track(self, edit)
-        self.person.stats.edits.append(edit)
+        self.count += 1
+        self.pending.append((self.count, edits))
+        self.unsaved.append((self.count, payload, edits))
+        if track:
+            for edit in edits:
+                self.person.interview.track(self, edit)
+                self.person.stats.edits.append(edit)
         try:
             await self.ws.send(json.dumps(payload))
         except ConnectionClosed:
@@ -275,7 +340,9 @@ class Socket:
         if self.ws:
             await self.ws.close()
         await asyncio.wait([self.task], timeout=5)
-        self.fail_pending("lost")
+        for _, edits in self.pending:
+            for edit in edits:
+                edit.outcome = edit.outcome or "lost"
         self.person.interview.peer_left(self)
 
 
@@ -337,18 +404,21 @@ class Person:
                 frames.append(
                     ({} if kind[0] == "rectangle" else stroke(points), 1 / 60)
                 )
-        due = clock()
+        # The client sends at most every 50 ms, and always the final frame.
+        due = sent = clock()
         for version, (extra, pause) in enumerate(frames, start=1):
-            item = element(kind[0], eid, version, x, y, **extra)
-            edit = Edit(
-                self.sid,
-                socket.room,
-                clock(),
-                self.stats.window,
-                version=(eid, version),
-            )
-            if not await socket.send({"elements": [item]}, edit):
-                return
+            if version == len(frames) or clock() - sent >= 0.05:
+                item = element(kind[0], eid, version, x, y, **extra)
+                edit = Edit(
+                    self.sid,
+                    socket.room,
+                    clock(),
+                    self.stats.window,
+                    version=(eid, version),
+                )
+                if not await socket.send({"elements": [item]}, [edit]):
+                    return
+                sent = clock()
             due += pause
             await asyncio.sleep(max(0.0, due - clock()))
 
@@ -363,7 +433,7 @@ class Person:
             text += random.choice(string.ascii_lowercase + " ,_\n")
             self.code[self.part] = text
             edit = Edit(self.sid, socket.room, clock(), self.stats.window, text=text)
-            if not await socket.send({"text": text}, edit):
+            if not await socket.send({"text": text}, [edit]):
                 return
             await asyncio.sleep(random.uniform(0.12, 0.3))
 
@@ -376,7 +446,6 @@ class Interview:
     def __init__(self, client: httpx.AsyncClient, stats: Stats, sid: uuid.UUID) -> None:
         self.client, self.stats, self.sid = client, stats, sid
         self.current = "beds"
-        self.restarting = False
         self.waiting: dict[tuple[str, int, bool], list[Edit]] = {}
         self.tasks: list[asyncio.Task] = []
         self.interviewer: Person
@@ -558,7 +627,7 @@ def summarize(stats: Stats, window: int) -> dict:
     delays: list[float] = []
     typing: list[float] = []
     acks: list[float] = []
-    counts = {"sent": 0, "lost": 0, "design": 0, "inflight": 0, "unsaved": 0}
+    counts = {"sent": 0, "lost": 0, "design": 0, "resent": 0, "unsaved": 0}
     for edit in stats.edits:
         if edit.window != window:
             continue
@@ -570,6 +639,7 @@ def summarize(stats: Stats, window: int) -> dict:
                 typing.append(delays[-1])
         if edit.acked:
             acks.append((edit.acked - edit.t0) * 1000)
+        counts["resent"] += edit.resent
         if edit.outcome in counts:
             counts[edit.outcome] += 1
         elif edit.acked is None and not edit.outcome:
@@ -582,7 +652,7 @@ def summarize(stats: Stats, window: int) -> dict:
         "lost": counts["lost"],
         "unsaved_after_3s": counts["unsaved"],
         "rejected_after_part_change": counts["design"],
-        "inflight_at_restart": counts["inflight"],
+        "resent_after_reconnect": counts["resent"],
         "drops": stats.drops,
         "errors": stats.errors,
         "calls": stats.calls,
@@ -590,9 +660,14 @@ def summarize(stats: Stats, window: int) -> dict:
     }
 
 
-def remember_acked(edits: list[Edit], acked: dict) -> None:
+def remember_acked(edits: list[Edit], acked: dict, before: float) -> None:
+    """Note edits applied before a time, by which Postgres must have them.
+
+    The server saves within about a second of applying, so edits applied in
+    the last few seconds are checked next time instead.
+    """
     for edit in edits:
-        if edit.acked is None:
+        if edit.acked is None or edit.acked >= before:
             continue
         key = (edit.sid, *edit.room)
         if edit.text is not None:
@@ -659,17 +734,15 @@ async def worker_async(inbox: mp.Queue, outbox: mp.Queue, cycle: str) -> None:
             elif command == "end":
                 window, stats.window = stats.window, None
                 await asyncio.sleep(GRACE)
-                remember_acked(stats.edits, acked)
+                before = clock() - GRACE
+                remember_acked(stats.edits, acked, before)
                 result = summarize(stats, window)
-                stats.edits = []
+                stats.edits = [e for e in stats.edits if e.acked and e.acked >= before]
                 sids = [i.sid for i in interviews]
                 result["lost_in_db"] = await asyncio.to_thread(
                     missing_in_db, sids, acked
                 )
                 outbox.put(("stats", result))
-            elif command == "restarting":
-                for interview in interviews:
-                    interview.restarting = args[0]
             elif command == "status":
                 sockets = [s for i in interviews for s in i.sockets()]
                 ready = sum(s.ready for s in sockets)
@@ -690,7 +763,8 @@ def worker(inbox: mp.Queue, outbox: mp.Queue, cycle: str) -> None:
 class Load:
     """Spreads interviews over worker processes so the client never saturates."""
 
-    def __init__(self, cycle: str, tokens: list[str]) -> None:
+    def __init__(self, cycle: str, tokens: list[str], large_every: int = 3) -> None:
+        self.large_every = large_every
         self.tokens = tokens
         self.count = 0
         self.window = 0
@@ -715,11 +789,11 @@ class Load:
     def grow(self, total: int) -> list[str]:
         batches: list[list] = [[] for _ in self.inboxes]
         for number in range(self.count, total):
-            # Every third interview gets large boards.
-            spec = (self.tokens[number], number + 1, number % 3 == 2)
+            large = number % self.large_every == self.large_every - 1
+            spec = (self.tokens[number], number + 1, large)
             batches[number % WORKERS].append(spec)
         self.count = max(self.count, total)
-        for inbox, batch in zip(self.inboxes, batches):
+        for inbox, batch in zip(self.inboxes, batches, strict=True):
             inbox.put(("add", batch))
         return [f for reply in self.collect("added") for f in reply[1]]
 
@@ -869,7 +943,7 @@ class Monitor(threading.Thread):
         threading.Thread(target=self.database, daemon=True).start()
         units = {"GiB": 1024.0, "MiB": 1.0, "KiB": 1 / 1024, "B": 1 / 2**20}
         stream = subprocess.Popen(
-            ["docker", "stats", "--format", "{{.Name}};{{.CPUPerc}};{{.MemUsage}}", APP, DB],
+            ["docker", "stats", "--format", STATS, APP, DB],
             stdout=subprocess.PIPE, text=True,
         )  # fmt: skip
         assert stream.stdout
@@ -917,6 +991,7 @@ class Monitor(threading.Thread):
             "cpu_avg": statistics.fmean(cpu) if cpu else 0,
             "cpu_p95": percentile(cpu, 95),
             "mem_peak": max((s["mem"] for s in app), default=0),
+            "mem_min": min((s["mem"] for s in app), default=0),
             "mem_end": app[-1]["mem"] if app else 0,
             "db_cpu_avg": statistics.fmean(s["cpu"] for s in db) if db else 0,
             "qps": (pg[-1]["calls"] - pg[0]["calls"]) / span if span else 0,
@@ -991,7 +1066,6 @@ def recovery(stack: Stack, monitor: Monitor, load: Load) -> dict:
     load.begin()
     time.sleep(60)
     before = load.status()
-    load.broadcast("restarting", True)
     at = clock()
     docker("restart", "-t", "5", APP)
     stack.wait_healthy()
@@ -1004,7 +1078,6 @@ def recovery(stack: Stack, monitor: Monitor, load: Load) -> dict:
             back = clock() - at
             break
         time.sleep(0.5)
-    load.broadcast("restarting", False)
     time.sleep(60)
     result = finish(load.end(), stack, monitor, start)
     after = load.status()
@@ -1041,7 +1114,12 @@ def run(args: argparse.Namespace) -> None:
     path = out / f"{args.mode}-plan{args.plan}.jsonl"
     print(f"Writing {path}", flush=True)
 
+    idle = 0.0
+
     def save(result: dict) -> None:
+        # Memory each interview adds on top of the idle app.
+        result["mem_idle"] = idle
+        result["mem_per_interview"] = (result["mem_peak"] - idle) / result["interviews"]
         show(result)
         with path.open("a") as f:
             f.write(json.dumps(result) + "\n")
@@ -1053,17 +1131,11 @@ def run(args: argparse.Namespace) -> None:
     load = None
     try:
         cycle, tokens = stack.seed(max(RAMP))
-        load = Load(cycle, tokens)
-        time.sleep(5)
-        print(
-            json.dumps(
-                {
-                    "idle_mem_mib": monitor.window(time.time() - 5, time.time())[
-                        "mem_peak"
-                    ]
-                }
-            )
-        )
+        load = Load(cycle, tokens, args.large_every)
+        # Let seeding finish, then take the quietest sample as idle memory.
+        time.sleep(15)
+        idle = monitor.window(time.time() - 10, time.time())["mem_min"]
+        print(json.dumps({"idle_mem_mib": idle}), flush=True)
         if args.mode == "ramp":
             for target in RAMP:
                 failures = load.grow(target)
@@ -1103,6 +1175,9 @@ def main() -> None:
         "--db-delay", type=float, default=DB_DELAY, help="ms per round trip"
     )
     parser.add_argument("--soak-minutes", type=float, default=60)
+    parser.add_argument(
+        "--large-every", type=int, default=3, help="1 gives all interviews large boards"
+    )
     parser.add_argument("--out", help="results folder, a new temp folder by default")
     run(parser.parse_args())
 
