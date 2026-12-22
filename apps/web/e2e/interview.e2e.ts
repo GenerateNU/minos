@@ -263,6 +263,23 @@ async function current(page: Page) {
   };
 }
 
+test("a failed save stays flagged until that change saves", async ({ page }) => {
+  await startInterview(page, "Failed Notes");
+  await lose(page, /\/api\/sessions\/[^/]+\/notes\/orientation$/, false);
+  await page.getByLabel("Private notes").fill("First draft");
+  await expect(notSaved(page)).toContainText("Private notes");
+  // Saving something else does not hide it.
+  await scoreCriterion(page, "Visitor needs", "Meets", "Asked who the visitors are");
+  await expect(beforeSubmit(page)).not.toContainText("Visitor needs");
+  await expect(notSaved(page)).toContainText("Private notes");
+  await shot(page, "not-saved-kept");
+  await page.getByLabel("Private notes").fill("First draft, saved");
+  await expect(notSaved(page)).toHaveCount(0);
+  const id = new URL(page.url()).pathname.split("/")[2];
+  const saved = await (await page.request.get(`/api/sessions/${id}`)).json();
+  expect(saved.notes.orientation).toBe("First draft, saved");
+});
+
 test("a lost response on a part change shows an error and is safe to repeat", async ({ page }) => {
   await startInterview(page, "Reset Part");
   await scoreCriterion(page, "Visitor needs", "Strong", "Kept after a reset");
@@ -295,24 +312,17 @@ test("a lost response on submit shows an error and never submits twice", async (
       { headers, data: { text: "Calm" } })).ok()).toBe(true);
     await page.reload();
     const submit = page.getByRole("button", { name: "Submit scorecard" });
-    // Any later successful save clears the banner, so let the move finish.
-    const moved = page.waitForResponse(r => r.url().endsWith("/current"));
     await openPart(page, "Wrap up");
-    await moved;
     await expect(submit).toBeEnabled();
     await lose(page, /\/api\/sessions\/[^/]+\/submit$/, applied);
     await submit.click();
     await expect(notSaved(page)).toBeVisible();
     await expect(page).toHaveURL(/\/s\/[0-9a-f-]+$/);
     expect((await current(page)).status).toBe(applied ? "submitted" : "in_progress");
+    // If the first submit was applied, the API refuses the second one, so
+    // nothing is applied twice, and the console opens the scorecard.
     await submit.click();
-    if (applied) {
-      // The second click is refused, so nothing is applied twice.
-      await expect(notSaved(page)).toContainText("This session is submitted");
-      await shot(page, "reset-submit-applied");
-    } else {
-      await expect(page).toHaveURL(/\/scorecard$/, { timeout: 30_000 });
-    }
+    await expect(page).toHaveURL(/\/scorecard$/, { timeout: 30_000 });
     expect((await current(page)).status).toBe("submitted");
     await page.context().clearCookies();
   }
