@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app import accounts, policy
+from app import accounts, policy, rooms
 from app.policy import Db, Now, User, digest, origin, serialize
 from app.tables import Account, Attempt, Credential, PendingStaff
 
@@ -95,12 +95,10 @@ def me(user: User) -> Person:
 
 @router.post("/logout")
 def logout(request: Request, response: Response, db: Db) -> None:
-    db.execute(
-        delete(Credential).filter_by(
-            kind="session", digest=digest(request.cookies.get("minos", ""))
-        )
-    )
+    login = digest(request.cookies.get("minos", ""))
+    db.execute(delete(Credential).filter_by(kind="session", digest=login))
     db.commit()
+    rooms.hub.changed(credential=login)
     cookie(response, "minos", "", 0)
 
 
@@ -323,6 +321,7 @@ def change(db: Session, body: Target, disable: bool) -> None:
     db.execute(delete(Credential).filter_by(account_id=user.id))
     policy.invalidate_owned_links(db, user.id)
     db.commit()
+    rooms.hub.changed(account=user.id)
 
 
 @admin.post("/disable")
