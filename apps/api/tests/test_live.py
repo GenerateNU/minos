@@ -1,11 +1,14 @@
 """Tests for live rooms held in memory and saved in the background, spec 03.
 
 Each test covers an item from the approved failure list in the live sync PR.
-Sockets come from separate test clients, like separate browsers, and share
-the rolled back test database through the fixtures in test_sessions.
+Sockets come from separate test clients, like separate browsers. Unlike the
+other tests these commit for real, because concurrent sockets each need
+their own connection, as in production. Tables are emptied before and after.
 """
 
+import json
 import logging
+import os
 import threading
 import time
 import uuid
@@ -16,30 +19,88 @@ from typing import Any
 import anyio
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, select
+from sqlalchemy import create_engine, delete, select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from starlette.testclient import WebSocketTestSession
 from starlette.websockets import WebSocketDisconnect
 from test_sessions import (  # noqa: F401 (fixtures)
     MARKER,
+    TEMPLATE_ID,
     Clock,
-    client,
-    clock,
-    db,
     fill_everything,
     guest_browser,
     issue_link,
     new_cycle,
     new_session,
     redeem,
+    seed_template,
 )
 
 from app import rooms
+from app.clock import now
+from app.db import Base
 from app.main import app
-from app.tables import CandidateGrant, InterviewSessionRecord, LiveRoom
+from app.tables import CandidateGrant, InterviewSessionRecord, LiveRoom, TemplateRecord
 
 Message = dict[str, Any]
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+def wipe(connection: Any) -> None:
+    names = ", ".join(t.name for t in Base.metadata.sorted_tables)
+    connection.execute(text(f"TRUNCATE {names} CASCADE"))
+
+
+@pytest.fixture
+def db() -> Iterator[Session]:
+    """Open a session on the test database, emptied before and after.
+
+    Yields:
+        A session whose commits are real.
+    """
+    engine = create_engine(os.environ["DATABASE_URL"])
+    with engine.begin() as connection:
+        wipe(connection)
+    try:
+        with Session(engine) as session:
+            session.add(
+                TemplateRecord(id=TEMPLATE_ID, version=1, content=seed_template())
+            )
+            session.commit()
+            yield session
+    finally:
+        rooms.hub.discard()
+        with engine.begin() as connection:
+            wipe(connection)
+        engine.dispose()
+
+
+@pytest.fixture
+def client(db: Session, clock: Clock) -> Iterator[TestClient]:
+    """Call the API as a Chief, with the test clock.
+
+    Yields:
+        A test client.
+    """
+    from app.auth import login
+    from app.tables import Account
+
+    app.dependency_overrides[now] = clock
+    try:
+        chief = Account(email="chief@example.org", subject="chief", role="Chief")
+        db.add(chief)
+        db.flush()
+        browser = TestClient(app, headers={"Origin": "http://localhost:3000"})
+        browser.cookies.set("minos", login(db, chief, clock()))
+        db.commit()
+        yield browser
+    finally:
+        app.dependency_overrides.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -49,7 +110,9 @@ def fast(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def on_shelf(client: TestClient, cycle: str | None = None) -> str:
     sid = new_session(client, cycle)
-    assert client.put(f"/sessions/{sid}/current", json={"section_id": "shelf"}).is_success
+    assert client.put(
+        f"/sessions/{sid}/current", json={"section_id": "shelf"}
+    ).is_success
     return sid
 
 
@@ -59,7 +122,9 @@ def candidate(client: TestClient, sid: str) -> TestClient:
     return guest
 
 
-def staff_browser(db: Session, clock: Clock, role: str = "Chief") -> tuple[TestClient, Any]:
+def staff_browser(
+    db: Session, clock: Clock, role: str = "Chief"
+) -> tuple[TestClient, Any]:
     from app.auth import login
     from app.tables import Account
 
@@ -92,8 +157,6 @@ def get(ws: WebSocketTestSession, timeout: float = 1.0) -> Message:
     message = ws.portal.call(receive)
     if message["type"] == "websocket.close":
         raise WebSocketDisconnect(message.get("code", 1000), message.get("reason"))
-    import json
-
     result: Message = json.loads(message["text"])
     return result
 
@@ -114,7 +177,9 @@ def closed(ws: WebSocketTestSession, timeout: float = 1.0) -> int:
     return error.value.code
 
 
-def silent(ws: WebSocketTestSession, check: Callable[[Message], bool], wait: float = 0.5) -> None:
+def silent(
+    ws: WebSocketTestSession, check: Callable[[Message], bool], wait: float = 0.5
+) -> None:
     with pytest.raises(TimeoutError):
         until(ws, check, wait)
 
@@ -160,7 +225,10 @@ def draw(ws: WebSocketTestSession, *elements: Message) -> Message:
 
 
 def test_saved_comes_only_after_a_commit_and_a_failed_save_stays_unsaved(
-    client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    client: TestClient,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     # 1 and 4: never confirm before the commit, never mark a failed save clean.
     sid = on_shelf(client)
@@ -307,7 +375,10 @@ def test_joins_at_the_same_moment_load_one_room() -> None:
 
     key = (uuid.uuid4(), "shelf", -1)
     found: list[Any] = []
-    threads = [threading.Thread(target=lambda: found.append(hub.join(key, load))) for _ in range(2)]
+    threads = [
+        threading.Thread(target=lambda: found.append(hub.join(key, load)))
+        for _ in range(2)
+    ]
     for thread in threads:
         thread.start()
     for thread in threads:
@@ -332,7 +403,9 @@ def test_a_deleted_session_is_never_written_back(
     assert stored(db, sid) is None
 
 
-def test_rooms_leave_memory_when_everyone_leaves(client: TestClient, db: Session) -> None:
+def test_rooms_leave_memory_when_everyone_leaves(
+    client: TestClient, db: Session
+) -> None:
     # 11: memory must not grow with every interview ever opened.
     sid = on_shelf(client)
     with socket(client, sid) as ws:
@@ -345,7 +418,9 @@ def test_rooms_leave_memory_when_everyone_leaves(client: TestClient, db: Session
 # Relay and conflict rules
 
 
-def test_peers_see_changes_at_once_and_losers_get_the_winner(client: TestClient) -> None:
+def test_peers_see_changes_at_once_and_losers_get_the_winner(
+    client: TestClient,
+) -> None:
     # 9 and 12: version rules hold for relays and for resent elements.
     sid = on_shelf(client)
     guest = candidate(client, sid)
@@ -389,7 +464,9 @@ def test_read_only_viewers_and_old_parts_cannot_edit(
         assert get(watch)["editable"] is False
         assert get(owner)["editable"] is True
         assert "error" in draw(watch, rect("a"))
-        assert client.put(f"/sessions/{sid}/current", json={"section_id": "sorting"}).is_success
+        assert client.put(
+            f"/sessions/{sid}/current", json={"section_id": "sorting"}
+        ).is_success
         assert until(owner, lambda m: "editable" in m)["editable"] is False
         assert "error" in draw(owner, rect("b"))
         silent(watch, lambda m: m.get("type") == "update", 0.3)
@@ -479,7 +556,8 @@ def test_a_stalled_socket_is_dropped_without_delaying_others(
 
     sender, stalled, healthy = peer(), peer(), peer()
     for n in range(1, 21):
-        hub.apply(sender, f'{{"elements": [{{"id": "a", "type": "rectangle", "version": {n}, "versionNonce": 0, "isDeleted": false, "x": 0, "y": 0, "width": 1, "height": 1}}]}}')
+        update = {"elements": [rect("a", n, width=1, height=1)]}
+        hub.apply(sender, json.dumps(update))
         sender.outbox.clear()
         healthy.outbox.clear()
     assert stalled.closing is not None
@@ -490,11 +568,17 @@ def test_a_stalled_socket_is_dropped_without_delaying_others(
 # Ending access
 
 
-def test_revoking_or_replacing_a_link_closes_every_candidate_socket(client: TestClient) -> None:
+def test_revoking_or_replacing_a_link_closes_every_candidate_socket(
+    client: TestClient,
+) -> None:
     # 17: including idle tabs. Staff stay connected.
     sid = on_shelf(client)
     guest = candidate(client, sid)
-    with socket(guest, sid) as tab, socket(guest, sid, 0) as idle, socket(client, sid) as staff:
+    with (
+        socket(guest, sid) as tab,
+        socket(guest, sid, 0) as idle,
+        socket(client, sid) as staff,
+    ):
         for ws in (tab, idle, staff):
             get(ws)
         issue_link(client, sid)
@@ -547,6 +631,7 @@ def test_logout_closes_that_logins_sockets_only(
     sid = on_shelf(client)
     second = guest_browser()
     chief = db.scalar(select(Account).filter_by(email="chief@example.org"))
+    assert chief is not None
     second.cookies.set("minos", login(db, chief, clock()))
     db.commit()
     with socket(client, sid) as first_tab, socket(second, sid) as other_login:

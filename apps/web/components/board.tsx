@@ -18,9 +18,11 @@ import type {
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { useRef, useState } from "react";
 
+import { Batcher, latestElements } from "@/lib/live-sync";
 import { useRoom, type Room } from "./live";
 
 type Message = { type: "scene" | "update"; elements: ExcalidrawElement[] };
+type Update = { elements: ExcalidrawElement[] };
 type RemoteElements = Parameters<typeof reconcileElements>[1];
 
 export function SavedBoard({ elements }: { elements: Record<string, unknown>[] }) {
@@ -40,11 +42,20 @@ export default function Board(room: Room) {
   const known = useRef(new Map<string, number>());
   const frame = useRef<HTMLDivElement>(null);
   const [count, setCount] = useState(0);
-  const { editable, send, status } = useRoom<Message>(room, -1, (message) => {
+  const { editable, send, status } = useRoom<Message, Update>(room, -1, (message, { ledger, send }) => {
     if (!api) return;
-    const remote = restoreElements(message.elements, null);
+    let remote = restoreElements(message.elements, null);
     const full = message.type === "scene";
-    if (full) known.current.clear();
+    if (full) {
+      known.current.clear();
+      // Joined: put back and resend whatever the server had not saved. The
+      // version rules keep newer work from anyone else.
+      const again = latestElements(ledger.unsaved());
+      if (again.length) {
+        remote = reconcileElements(remote, again as unknown as RemoteElements, api.getAppState());
+        send({ elements: again });
+      }
+    }
     for (const element of remote) {
       const sent = known.current.get(element.id) ?? 0;
       known.current.set(element.id, Math.max(sent, element.version));
@@ -56,12 +67,17 @@ export default function Board(room: Room) {
     if (full && remote.length) api.scrollToContent(undefined, { fitToContent: true });
   }, !!api);
 
+  // Excalidraw changes every frame while drawing. Send at most 20 updates
+  // a second, and the final state as soon as the pointer is released.
+  const [batch] = useState(() =>
+    new Batcher<ExcalidrawElement>(elements => send({ elements }), 50));
+
   function onChange(elements: readonly OrderedExcalidrawElement[]) {
     if (!editable) return;
     const changed = elements.filter(e => (known.current.get(e.id) ?? -1) < e.version);
     if (!changed.length) return;
     for (const e of changed) known.current.set(e.id, e.version);
-    send({ elements: changed });
+    batch.add(changed);
   }
 
   // Excalidraw has no public undo call, so the toolbar buttons press the
@@ -82,6 +98,7 @@ export default function Board(room: Room) {
           viewModeEnabled={!editable}
           excalidrawAPI={setApi}
           onChange={onChange}
+          onPointerUp={() => batch.flush()}
           initialData={{
             appState: {
               viewBackgroundColor: "#fbf8f1",
