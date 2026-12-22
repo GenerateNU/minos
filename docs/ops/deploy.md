@@ -26,7 +26,9 @@ plan adopts this service and creates no additional service.
    startup migrations share this direct connection setting.
 3. In Render, check the existing free Docker web service in Ohio. It runs
    one instance from main using the root Dockerfile, health path
-   `/api/health` and Auto-Deploy set to After CI Checks Pass.
+   `/api/health` and Auto-Deploy set to After CI Checks Pass. Never add a
+   second instance. Live rooms live in the API's memory, so a second copy
+   would split each room ([decision 0006](../decisions/0006-in-memory-live-rooms.md)).
 4. Check the following settings under Environment. The initial deploy
    starts automatically and startup refuses to run migrations or serve
    traffic while either Google setting is missing. Never put credentials
@@ -101,8 +103,9 @@ is flagged and never overwritten. Check the existing version before retrying.
 Outside interview weeks, Render builds from main after CI passes. Before
 interview weeks set Auto-Deploy to Off in service settings and verify it. Freeze
 manual deploys, restarts and configuration changes while rooms are active.
-Deploys disconnect clients. Saved work reloads on reconnect, but an edit in
-flight may be lost. If sync stalls, pause edits and use screen sharing.
+Deploys and restarts disconnect clients. The app saves every room before it
+exits and browsers resend unsaved edits on reconnect, so work is lost only if
+a browser closes during the restart. If sync stalls, pause edits and use screen sharing.
 After the last session review queued changes, restore After CI Checks Pass
 and verify the deployed commit.
 

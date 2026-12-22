@@ -246,6 +246,8 @@ the normal controls cannot send.
 
 - [ ] Open the [README](../README.md). Check both seed library screenshots,
   follow the specs and deploy links and try the setup on a fresh local database.
+- [ ] In Render, check the service runs exactly one instance, as the
+  [deploy guide](ops/deploy.md) requires for live rooms.
 - [ ] Walk through [rollback](ops/deploy.md#roll-back) without deploying.
   Check that a newer migration leads to a reviewed fix that keeps the schema.
 - [ ] After merge, compare the full main and live Render SHAs before tagging.

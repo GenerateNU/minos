@@ -1,17 +1,13 @@
 # Changelog
 
-## v0.1.0 (pre-release)
+## v0.1.0 - 2026-12-21
+First test release, for Chiefs and leads to try. Not for real candidates yet.
 
-Minos helps Generate Northeastern's Data branch run interviews and review scores.
-Chiefs can approve staff and set up interview cycles. Staff sign in with Google.
-Interviewers can follow a timed template, share code and a whiteboard through a
-candidate link, and score independently. Chiefs can review saved work and
-scorecards during debrief.
+- Run interviews from a template: prompts, hints, private notes and scoring
+- Live whiteboard and shared code editor
+- Google sign-in for approved staff, and private links for candidates
+- Chief tools for staff, cycles and decisions
 
-**Chief testing only.** Use made-up data. No real candidate data yet.
-Render's free service sleeps after 15 minutes of inactivity and can take about
-a minute to wake up. We tested two simultaneous interviews in four browser
-sessions locally with a 512 MiB app limit. Render capacity is still unverified.
-
-**Before v1.0.0**, we'll address Chief feedback, test live sync at the expected
-interview-week volume and decide whether the hosting plan can handle it.
+Known issues
+- The "Not saved" warning clears on the next change, even if the failed one was never saved
+- Memory runs close to the limit with 10 interviews on very large boards
