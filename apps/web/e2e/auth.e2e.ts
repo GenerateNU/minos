@@ -25,7 +25,9 @@ async function start(page: Page, name: string) {
   await expect(cycles.locator("option")).toHaveCount(2);
   await page.getByLabel("Candidate name").fill(name);
   await button(page, "Start interview").click();
-  await expect(page).toHaveURL(/\/s\/[0-9a-f-]+$/);
+  // The dev server compiles the console on its first visit, which can take
+  // longer than the default 5 seconds in CI.
+  await expect(page).toHaveURL(/\/s\/[0-9a-f-]+$/, { timeout: 30_000 });
 }
 
 test("Chief sets the active cycle and approves a Google account without a link", async ({page,browser})=>{
