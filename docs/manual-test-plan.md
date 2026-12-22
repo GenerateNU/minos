@@ -19,6 +19,17 @@ in Git. Record failures with the role, step, expected result and actual result.
   Chief and an Interviewer. Use a third, signed-out profile for the candidate.
   Keep a fourth clean profile available for link checks.
 
+## Site icon
+
+- [ ] In a private window, open the production Docker app. Check that the tab
+  and sign-in heading show the clay Minos mark. Open `/icon.svg` directly and
+  confirm the mark loads without a sign-in prompt.
+- [ ] Sign in and click the mark beside Minos in the staff header. Confirm it
+  takes you home.
+- [ ] Start a fictional interview and open its candidate link in another
+  browser. Check that the same mark and name appear beside the section title
+  and that the prompt stays readable when you narrow the window.
+
 ## Sign-in and allowlist
 
 - [ ] Cancel Google sign-in, then retry as the bootstrapped Chief. Check the

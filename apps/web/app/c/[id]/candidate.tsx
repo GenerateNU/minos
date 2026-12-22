@@ -3,6 +3,7 @@
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { Brand } from "@/components/brand";
 import { LiveCode } from "@/components/live";
 import { Board } from "@/components/board-loader";
 import { CodeView } from "@/components/code-view";
@@ -69,9 +70,10 @@ export function CandidateScreen({ preview = false }: { preview?: boolean }) {
 
   return (
     <div className="flex h-screen flex-col">
-      <header className="flex items-baseline gap-6 border-b border-rule px-6 py-3">
-        <h1 className="shrink-0 font-serif text-2xl">{section.title}</h1>
-        <p className="flex-1 font-serif text-lg leading-snug">
+      <header className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-rule px-6 py-3 text-2xl">
+        <Brand />
+        <h1 className="font-serif">{section.title}</h1>
+        <p className="grow basis-80 font-serif text-lg leading-snug">
           <Inline text={section.prompt} />
         </p>
       </header>
