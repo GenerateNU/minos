@@ -5,6 +5,15 @@ Use [decision 0005](../decisions/0005-hosting.md) and the
 Only an authorized operator changes Render or Neon. Never use the production
 database for automated tests. Use fictional candidate identities for rehearsals.
 
+## Live database
+
+Since 2026-12-22 the app uses the database `minos_live`, owned by
+`minos_live_owner`, on the Neon `production` branch. It started clean with
+only the two member interview templates and a copy of every staff account
+and pending approval. The earlier `minos_chief` database on the
+`chief-testing` branch is kept as a fallback until Jerome drops it. The
+first deploy steps below describe how `minos_chief` was set up.
+
 ## First deploy
 
 The Render CLI created `generate-minos` directly because the Blueprint plan
@@ -66,7 +75,7 @@ Its subshell discards the URL on exit. Never use tracing, save the URL in
 minos_production() (
   set +x
   set -eu
-  read -r -s -p 'Direct chief-testing database URL: ' DATABASE_URL </dev/tty
+  read -r -s -p 'Direct minos_live database URL: ' DATABASE_URL </dev/tty
   printf '\n'
   export DATABASE_URL
   export APP_ORIGIN=https://generate-minos.onrender.com
@@ -118,6 +127,41 @@ starts the servers. Free Render has no pre-deploy hook. A failed upgrade
 stops startup. Inspect the revision and error class, fix the cause and
 redeploy. Never bypass the lock, stamp over a failure or clear interviews.
 Check the health URL and the release checks after each rollout.
+
+## Back up and restore
+
+Neon's free plan only keeps about 6 hours of history, so it is not a backup.
+During interview weeks take a backup by hand at least once a day, and before
+any migration or risky change. From `apps/api`, with `minos_production`
+defined as above:
+
+```bash
+minos_production ../../ops/backup.py backup --out /d/minos-backups
+```
+
+Keep the folder outside the repo, on a private disk that is not synced to a
+shared drive. The script writes `minos_live-<UTC time>.dump` and a
+manifest next to it with each table's row count, the schema revision and a
+SHA-256, never any content. It reads every table back out of the file and
+compares the counts with the database, read in the same snapshot as the
+dump. It prints `BACKUP OK` with the totals, or `BACKUP FAILED` and why,
+and then exits 1 and leaves no file. Delete backups after 14 days. They
+still hold candidate data that was deleted from the database since.
+
+Restore only into a new, empty database, never over the live one. To test a
+backup, restore it into local Docker Postgres:
+
+```bash
+docker compose exec db psql -U minos -d postgres -c "CREATE DATABASE minos_restore_test"
+RESTORE_DATABASE_URL=postgresql+psycopg://minos:minos@127.0.0.1:5433/minos_restore_test   uv run python ../../ops/backup.py restore /d/minos-backups/<file>.dump
+```
+
+`restore` checks the file against its manifest, refuses a database that
+already has tables, restores in one transaction and compares every row
+count and the schema revision. It prints `RESTORE OK` or `RESTORE FAILED`.
+Drop the test database afterwards, since it holds real candidate data. To
+recover the live app, restore into a new Neon database the same way, check
+it, get approval and then point `DATABASE_URL` in Render at it.
 
 ## Roll back
 

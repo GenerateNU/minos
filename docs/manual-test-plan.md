@@ -263,3 +263,13 @@ the normal controls cannot send.
 - [ ] Fill in everything and open the console in a second tab. Submit in the
   first tab, then click Submit in the second. It opens the same scorecard
   with no error.
+
+## Backups
+
+- [ ] Run E2E so `minos_e2e` holds made-up data, then back it up to a folder
+  outside the repo. Check `BACKUP OK` and a `.dump` with a `.json` manifest.
+- [ ] Restore it into a new local `minos_restore_test`. Check `RESTORE OK`,
+  then restore again into the same database and check `RESTORE FAILED`.
+- [ ] Back up with a wrong password and with `--out` inside the repo. Each
+  prints `BACKUP FAILED` with a reason, leaves no file and never shows the
+  password.
