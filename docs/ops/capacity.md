@@ -1,8 +1,35 @@
 # Capacity
 
-The $7 plan fails the 500 ms target at 2 interviews and crashes at 6 when it runs out of memory, so there is no safe limit today.
-Polling broke first: every drawing update waits for about seven database round trips and peers see changes only on a 400 ms poll, at 30% CPU.
-The next PR keeps rooms in memory and saves them in the background, and adds the "after" numbers here.
+After the live sync fix, 10 interviews on the $7 plan sync with p95 3 ms (was 1,327 ms at 2), use 28% CPU and 229 MiB, and survive a restart with no lost edits.
+With every board large, p95 is 22 ms, but one candidate poll per run failed with HTTP 500 from a proxy connection reset between Next and Uvicorn, an app issue left open.
+Not yet measured: steps above 10 interviews and the 60 minute soak, so there is no breaking point or safe limit for the new design yet.
+
+## After: $7 plan limits (0.5 CPU, 512 MiB)
+
+Image from the live sync branch. Idle memory is about 123 MiB.
+
+| Run | Interviews | CPU avg / p95 | Peak memory (per interview) | Queries/s | DB connections | p95 / worst sync delay | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A third large, first run | 10 | 27% / 41% | 230 MiB (10.5) | 111 | 7 | 3.0 ms / 282 ms | Fail: script counted 1 edit that raced a part change as lost |
+| A third large, rerun | 10 | 28% / 43% | 229 MiB (10.6) | 111 | 8 | 3.0 ms / 206 ms | Pass |
+| All large, first run | 10 | 47% / 80% | 360 MiB (23.7) | 109 | 8 | 38.7 ms / 566 ms | Fail: 1 HTTP 500 (app), 2 edits miscounted (script); another Docker build ran on the PC |
+| All large, rerun | 10 | 38% / 58% | 332 MiB (20.8) | 109 | 7 | 22.2 ms / 404 ms | Fail: 1 HTTP 500 (app) |
+| Recovery: restart with 10 live | 10 | 34% / 98% | 231 MiB (10.8) | 102 | 17 | 3.2 ms / 328 ms | Pass |
+
+- Recovery: the app was healthy 8.9 s after the restart and all 40 sockets had
+  reconnected with full state by 17.4 s. Clients resent 33 unsaved edits and
+  nothing was missing from Postgres. Drops and errors while the app was down
+  are expected and not counted.
+- The HTTP 500 is a candidate poll that Next could not proxy because Uvicorn
+  reset the connection ("Failed to proxy ... ECONNRESET"). The next poll a
+  second later succeeds. It is likely the keep-alive race between the two
+  processes, not the live rooms, and needs its own fix.
+- Edits that reach the server during the save before a part change are
+  rejected with "Read only. Last save restored.", as the spec requires for
+  late edits. The script now counts them as rejected by design.
+- In the first all-large run another agent built a Docker image on the same
+  PC and the load client's event loop lagged 188 ms instead of the usual 28 ms.
+- The rerun replaced only the first two rows' runs. Recovery ran once.
 
 ## Before: $7 plan limits (0.5 CPU, 512 MiB)
 
@@ -15,22 +42,28 @@ At 6 interviews the API process was killed at the memory limit. Every socket
 dropped and 7,406 unacknowledged edits were lost, but every acknowledged edit
 was in Postgres. Two of the six interviews had large boards, which Postgres
 returns in full on every 400 ms poll of every socket. The ramp stopped here.
-The $25 ramp, soak and recovery runs were skipped and will run after the fix.
+The $25 ramp was not needed after the fix. The soak follows in a separate PR.
 
 ## Setup
 
-- Production image from main (5431aba), run by [ops/stress.py](../../ops/stress.py)
-  against Docker Postgres with synthetic data only.
+- Before: production image from main (5431aba). After: the live sync branch.
+  Both run by [ops/stress.py](../../ops/stress.py) against Docker Postgres
+  with synthetic data only.
 - Render runs in Ohio and Neon in AWS us-east-2 (Ohio). A few read-only
   requests to production put one round trip at about 2.5 ms, so Postgres
   replies are delayed 2.5 ms with netem.
-- Each interview has an interviewer and a candidate. Both draw, sending a
-  stroke update every frame (60 a second) like the current client. The
+- Each interview has an interviewer and a candidate. Both draw like the web
+  client of the time: every frame (60 a second) before, at most every 50 ms
+  plus the final state after. The
   candidate types code and polls its part every second. The interviewer types
   notes and changes part every 3 to 6 minutes. Both refresh every 5 to 15
-  minutes. Every third interview starts with two boards of 1,500 elements.
+  minutes. Every third interview starts with two boards of 1,500 elements,
+  or every interview in the all-large runs. After a reconnect, clients
+  resend edits the server had not confirmed as saved.
 - Steps last 5 minutes. A step fails if p95 delay from one person's edit to
   the other person seeing it is over 500 ms, any edit is lost, any
-  connection drops or the app restarts. Queries per second counts every
-  statement, including BEGIN and COMMIT. Steps continue past latency-only
-  failures to find what breaks first.
+  connection drops or HTTP request fails, or the app restarts. The fix
+  targets p95 under 150 ms at 10 interviews. Queries per second counts every
+  statement, including BEGIN and COMMIT. Before, steps continued past
+  latency-only failures to find what broke first. Edits only count as lost
+  in Postgres if they were applied more than 3 seconds before the check.
