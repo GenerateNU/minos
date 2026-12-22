@@ -9,6 +9,7 @@ import { CodeView } from "@/components/code-view";
 import { Inline } from "@/components/inline";
 import {
   api,
+  ApiError,
   clock,
   roman,
   type Criterion,
@@ -37,7 +38,9 @@ export function Console() {
   // Seconds since the session last came from the API, to count the open part.
   const [openFor, setOpenFor] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  // Changes that failed to save, by what changed. Only a save of the same
+  // change clears one, so saving something else never hides it.
+  const [failed, setFailed] = useState<Record<string, string>>({});
   const [step, setStep] = useState("");
   const [drafts, setDrafts] = useState<Drafts | null>(null);
   const [trayOpen, setTrayOpen] = useState(true);
@@ -46,22 +49,37 @@ export function Console() {
   function show(next: InterviewSession) {
     setSession(next);
     setOpenFor(0);
-    setSaveError(null);
   }
 
-  function apply(request: Promise<InterviewSession>): Promise<void> {
-    return request.then(show, (e: Error) => setSaveError(e.message));
+  function saved(changes: string[]) {
+    setFailed((f) => Object.fromEntries(Object.entries(f).filter(([c]) => !changes.includes(c))));
+  }
+
+  function fail(change: string, e: unknown) {
+    setFailed((f) => ({ ...f, [change]: (e as Error).message }));
+  }
+
+  // The first change is the one being made. A request that also sends the
+  // latest value of other fields saves those too.
+  function apply(request: Promise<InterviewSession>, ...changes: string[]): Promise<void> {
+    return request.then(
+      (next) => {
+        show(next);
+        saved(changes);
+      },
+      (e) => fail(changes[0], e),
+    );
   }
 
   // Saves typed text after a pause. One pending save per field.
-  function saveLater(key: string, request: () => Promise<InterviewSession>) {
-    const waiting = pending.current.get(key);
+  function saveLater(change: string, request: () => Promise<InterviewSession>) {
+    const waiting = pending.current.get(change);
     if (waiting) clearTimeout(waiting.timer);
     const run = () => {
-      pending.current.delete(key);
-      return apply(request());
+      pending.current.delete(change);
+      return apply(request(), change);
     };
-    pending.current.set(key, { timer: setTimeout(run, SAVE_AFTER_MS), run });
+    pending.current.set(change, { timer: setTimeout(run, SAVE_AFTER_MS), run });
   }
 
   async function flush() {
@@ -104,7 +122,7 @@ export function Console() {
 
   function go(next: string) {
     setStep(next);
-    if (!locked) apply(api.setCurrent(id, next === WRAP_UP ? null : next));
+    if (!locked) apply(api.setCurrent(id, next === WRAP_UP ? null : next), "Part change");
   }
 
   function edit<K extends keyof Drafts>(key: K, value: Drafts[K]) {
@@ -114,10 +132,18 @@ export function Console() {
   async function submit() {
     await flush();
     try {
-      await api.submit(id);
+      try {
+        await api.submit(id);
+      } catch (e) {
+        // A lost response can hide a submit that went through. The API
+        // refuses a second one, so open the scorecard if it is submitted.
+        const refused = e instanceof ApiError && e.status === 409;
+        if (!refused || (await api.session(id)).status !== "submitted") throw e;
+      }
+      saved(["Submit"]);
       router.push(`/s/${id}/scorecard`);
     } catch (e) {
-      setSaveError((e as Error).message);
+      fail("Submit", e);
     }
   }
 
@@ -212,10 +238,14 @@ export function Console() {
               </a>
             </p>
           )}
-          {saveError && (
-            <p role="alert" className="mb-6 border-2 border-clay px-4 py-3 text-clay">
-              Not saved: {saveError}
-            </p>
+          {Object.keys(failed).length > 0 && (
+            <div role="alert" className="mb-6 border-2 border-clay px-4 py-3 text-clay">
+              {Object.entries(failed).map(([change, message]) => (
+                <p key={change}>
+                  Not saved: {change} ({message})
+                </p>
+              ))}
+            </div>
           )}
           {section ? (
             <article className="max-w-[1600px]">
@@ -285,7 +315,9 @@ export function Console() {
                           </span>
                           <button
                             type="button"
-                            onClick={() => apply(api.setHint(id, section.id, i, !used))}
+                            onClick={() =>
+                              apply(api.setHint(id, section.id, i, !used), `Hint ${i + 1} in ${section.title}`)
+                            }
                             aria-pressed={used}
                             className={`min-h-9 shrink-0 border px-3 font-plex text-xs ${
                               used ? "border-ink bg-ink text-paper" : "border-rule"
@@ -307,7 +339,7 @@ export function Console() {
                   onChange={(e) => {
                     const text = e.target.value;
                     edit("notes", { ...drafts.notes, [section.id]: text });
-                    saveLater(`notes/${section.id}`, () => api.setNotes(id, section.id, text));
+                    saveLater(`Private notes in ${section.title}`, () => api.setNotes(id, section.id, text));
                   }}
                   rows={4}
                   className="w-full border border-rule bg-transparent p-3"
@@ -326,7 +358,7 @@ export function Console() {
                   onChange={(e) => {
                     const text = e.target.value;
                     edit("strengths", text);
-                    saveLater("strengths", () => api.setStrengths(id, text));
+                    saveLater("What they do well", () => api.setStrengths(id, text));
                   }}
                   rows={4}
                   className="w-full border border-rule bg-transparent p-3"
@@ -338,7 +370,7 @@ export function Console() {
                   aria-label="Recording link"
                   value={drafts.recording}
                   onChange={(e) => edit("recording", e.target.value)}
-                  onBlur={() => apply(api.setRecording(id, drafts.recording.trim() || null))}
+                  onBlur={() => apply(api.setRecording(id, drafts.recording.trim() || null), "Recording link")}
                   placeholder="https://"
                   className="min-h-11 w-full border border-rule bg-transparent px-3"
                 />
@@ -394,11 +426,17 @@ export function Console() {
                 levels={template.scale ?? []}
                 level={session.scores[c.id]?.level ?? null}
                 evidence={drafts.evidence[c.id] ?? ""}
-                onLevel={(level) => apply(api.setScore(id, c.id, level, drafts.evidence[c.id] ?? ""))}
+                onLevel={(level) =>
+                  apply(
+                    api.setScore(id, c.id, level, drafts.evidence[c.id] ?? ""),
+                    `${c.title} level`,
+                    `${c.title} evidence`,
+                  )
+                }
                 onEvidence={(text) => {
                   edit("evidence", { ...drafts.evidence, [c.id]: text });
                   const level = session.scores[c.id]?.level ?? null;
-                  saveLater(`score/${c.id}`, () => api.setScore(id, c.id, level, text));
+                  saveLater(`${c.title} evidence`, () => api.setScore(id, c.id, level, text));
                 }}
               />
             ))}
@@ -406,10 +444,16 @@ export function Console() {
               flags={trayFlags}
               raised={session.red_flags}
               notes={drafts.flagNotes}
-              toggle={(f) => apply(api.setRedFlag(id, f, !(f in session.red_flags), drafts.flagNotes[f] ?? ""))}
+              toggle={(f) =>
+                apply(
+                  api.setRedFlag(id, f.id, !(f.id in session.red_flags), drafts.flagNotes[f.id] ?? ""),
+                  `Red flag "${f.text}"`,
+                  `Note on "${f.text}"`,
+                )
+              }
               onNote={(f, note) => {
-                edit("flagNotes", { ...drafts.flagNotes, [f]: note });
-                saveLater(`flag/${f}`, () => api.setRedFlag(id, f, true, note));
+                edit("flagNotes", { ...drafts.flagNotes, [f.id]: note });
+                saveLater(`Note on "${f.text}"`, () => api.setRedFlag(id, f.id, true, note));
               }}
             />
             <div className="ml-auto flex gap-3 self-end">
@@ -536,8 +580,8 @@ function FlagList({
   flags: RedFlag[];
   raised: Record<string, unknown>;
   notes: Record<string, string>;
-  toggle: (id: string) => void;
-  onNote: (id: string, note: string) => void;
+  toggle: (flag: RedFlag) => void;
+  onNote: (flag: RedFlag, note: string) => void;
 }) {
   if (flags.length === 0) return null;
   return (
@@ -550,7 +594,7 @@ function FlagList({
             <div key={f.id}>
               <button
                 type="button"
-                onClick={() => toggle(f.id)}
+                onClick={() => toggle(f)}
                 aria-pressed={on}
                 className={`min-h-11 w-full border px-3 text-left text-sm ${
                   on ? "border-clay bg-clay font-bold text-paper" : "border-clay text-clay"
@@ -563,7 +607,7 @@ function FlagList({
                 <input
                   aria-label={`Note on ${f.text}`}
                   value={notes[f.id] ?? ""}
-                  onChange={(e) => onNote(f.id, e.target.value)}
+                  onChange={(e) => onNote(f, e.target.value)}
                   placeholder="Note (optional)"
                   className="mt-1 min-h-9 w-full border border-clay/50 bg-transparent px-2 text-sm"
                 />
