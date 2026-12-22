@@ -122,7 +122,8 @@ async def live(
 
 async def send(ws: WebSocket, peer: rooms.Peer, wake: asyncio.Event) -> None:
     """Drain the socket's queue, then close it if the hub asked to."""
-    if peer.outbox:
+    # Anything queued, or a close pushed during the join, goes out at once.
+    if peer.outbox or peer.closing is not None:
         wake.set()
     while True:
         await wake.wait()
