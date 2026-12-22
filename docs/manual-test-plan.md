@@ -253,3 +253,13 @@ the normal controls cannot send.
 - [ ] After merge, compare the full main and live Render SHAs before tagging.
   Check the tag resolves to that commit and the draft text matches the
   [changelog](../CHANGELOG.md). Leave the pre-release unpublished.
+
+## Not saved warnings
+
+- [ ] In the console, open DevTools, go offline and type a private note.
+  "Not saved" names the private notes. Go online, then score a criterion. The
+  warning stays. Type in the note again and the warning clears. Reload and
+  check the note kept the latest text.
+- [ ] Fill in everything, then block `/submit` in DevTools only after the
+  request is sent (or submit in a second tab). Click Submit again. The
+  scorecard opens and the session shows one submit in its history.
