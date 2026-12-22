@@ -1,7 +1,8 @@
 # Spec 08: Chief testing
 
 Serve the web app, API and live sockets at one HTTPS origin on one free
-Render instance. Only the web port is public. GET /api/health must reach the
+Render instance. Run exactly one API process with one worker. Live rooms
+live in its memory, see [decision 0006](../decisions/0006-in-memory-live-rooms.md). Only the web port is public. GET /api/health must reach the
 API. Stop the container if either process exits. Refuse missing configuration,
 non-HTTPS origins and non-production modes. Keep spec 07 protections through
 the proxy, including secure cookies, exact origins, private responses and
