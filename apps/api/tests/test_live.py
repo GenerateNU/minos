@@ -3,7 +3,8 @@
 Each test covers an item from the approved failure list in the live sync PR.
 Sockets come from separate test clients, like separate browsers. Unlike the
 other tests these commit for real, because concurrent sockets each need
-their own connection, as in production. Tables are emptied before and after.
+their own connection, as in production. They use a dedicated local database,
+minos_live_test, emptied before and after (see live_database).
 """
 
 import json
@@ -19,7 +20,8 @@ from typing import Any
 import anyio
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, delete, select, text
+from live_database import live_url, wipe
+from sqlalchemy import create_engine, delete, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from starlette.testclient import WebSocketTestSession
@@ -39,7 +41,6 @@ from test_sessions import (  # noqa: F401 (fixtures)
 
 from app import rooms
 from app.clock import now
-from app.db import Base
 from app.main import app
 from app.tables import CandidateGrant, InterviewSessionRecord, LiveRoom, TemplateRecord
 
@@ -51,19 +52,20 @@ def clock() -> Clock:
     return Clock()
 
 
-def wipe(connection: Any) -> None:
-    names = ", ".join(t.name for t in Base.metadata.sorted_tables)
-    connection.execute(text(f"TRUNCATE {names} CASCADE"))
-
-
 @pytest.fixture
-def db() -> Iterator[Session]:
-    """Open a session on the test database, emptied before and after.
+def db(monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
+    """Open a session on the dedicated live test database, emptied before and after.
 
     Yields:
         A session whose commits are real.
     """
-    engine = create_engine(os.environ["DATABASE_URL"])
+    from app import db as app_db
+
+    url = live_url(os.environ["DATABASE_URL"])
+    # Point the app at the live test database for this test only.
+    monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
+    app_db.engine.cache_clear()
+    engine = create_engine(url)
     with engine.begin() as connection:
         wipe(connection)
     try:
@@ -78,6 +80,8 @@ def db() -> Iterator[Session]:
         with engine.begin() as connection:
             wipe(connection)
         engine.dispose()
+        app_db.engine().dispose()
+        app_db.engine.cache_clear()
 
 
 @pytest.fixture
@@ -338,7 +342,9 @@ def test_a_failed_required_save_blocks_the_change(
         else:
             response = client.post(f"/sessions/{sid}/submit")
         assert response.status_code == 503
-        assert "not saved" in response.json()["detail"].lower()
+        assert response.json()["detail"] == (
+            "Couldn't save the latest work, so nothing was changed. Try again."
+        )
         session = client.get(f"/sessions/{sid}").json()
         assert session["current_section_id"] == "shelf"
         assert session["status"] == "in_progress"
