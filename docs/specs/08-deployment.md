@@ -11,7 +11,9 @@ private templates from both Docker context and image. Disable API docs.
 
 Before serving traffic, serialize Alembic upgrades with a session advisory
 lock over a direct Postgres connection. Fail closed on migration errors.
-Keep Chief testing separate from dev. Operator commands receive the production
+Neon closes every connection when it suspends an idle database, so check a
+pooled connection before reusing it and never fail the first request after a
+quiet spell. Keep Chief testing separate from dev. Operator commands receive the production
 database URL only for their own lifetime.
 
 CI builds and exercises the production image with disposable local Postgres.
